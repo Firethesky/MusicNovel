@@ -36,7 +36,7 @@ def load_reading_contents():
     try:
         if os.path.exists(data_file):
             with open(data_file, 'r', encoding='utf-8') as f:
-                # 只加载元数据和章节标题等信息，不加载完整文本内容（节省内存）
+                # 加载元数据和部分文本内容
                 loaded_data = json.load(f)
                 # 格式化为应用需要的格式
                 with reading_contents_lock:
@@ -48,16 +48,11 @@ def load_reading_contents():
                             content['prev_chapter'] = {'text': '', 'title': ''}
                         if not content.get('next_chapter'):
                             content['next_chapter'] = {'text': '', 'title': ''}
-                            
-                        # 清空文本内容，只保留元数据
-                        content['current_chapter']['text'] = ''
-                        content['prev_chapter']['text'] = ''
-                        content['next_chapter']['text'] = ''
                         
-                        # 保存元数据
+                        # 保存到全局变量中
                         reading_contents[book_filename] = content
                 
-                app.logger.info(f'已加载 {len(loaded_data)} 条阅读记录元数据')
+                app.logger.info(f'已加载 {len(loaded_data)} 条阅读记录，包含部分文本内容')
     except Exception as e:
         app.logger.error(f'加载阅读内容数据时出错: {str(e)}')
 
@@ -65,18 +60,43 @@ def save_reading_contents():
     """将阅读内容保存到文件"""
     data_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
     try:
-        # 创建一个只包含元数据的副本，不保存完整文本内容
+        # 创建一个只包含元数据和有限内容的副本
         metadata_copy = {}
         with reading_contents_lock:
             for book_filename, content in reading_contents.items():
                 # 深拷贝，不影响原数据
                 book_data = json.loads(json.dumps(content))
                 
-                # 保留章节标题，但清空文本内容（文本内容会很大）
+                # 对于当前章节，保留有限的文本内容（当前位置及后面的1000字）
                 if 'current_chapter' in book_data and 'text' in book_data['current_chapter']:
-                    book_data['current_chapter']['text'] = ''
+                    full_text = book_data['current_chapter']['text']
+                    
+                    # 尝试使用更精确的文本位置
+                    text_position = book_data.get('text_position', 0)
+                    
+                    # 如果有精确位置，使用它；否则使用百分比估算
+                    if text_position > 0 and full_text:
+                        # 确保位置不超出范围
+                        current_pos = min(text_position, len(full_text) - 1) if len(full_text) > 0 else 0
+                        # 保留当前位置及后面的1000字
+                        book_data['current_chapter']['text'] = full_text[current_pos:current_pos+1000]
+                    else:
+                        # 使用百分比估算位置
+                        percentage = book_data.get('percentage', 0)
+                        if percentage > 0 and full_text:
+                            # 根据百分比计算当前位置
+                            current_pos = min(int(len(full_text) * percentage), len(full_text) - 1) if len(full_text) > 0 else 0
+                            # 保留当前位置及后面的1000字
+                            book_data['current_chapter']['text'] = full_text[current_pos:current_pos+1000]
+                        else:
+                            # 如果没有位置信息，保留前1000字
+                            book_data['current_chapter']['text'] = full_text[:1000] if full_text else ''
+                        
+                # 对于前一章节，只保留标题
                 if 'prev_chapter' in book_data and 'text' in book_data['prev_chapter']:
                     book_data['prev_chapter']['text'] = ''
+                    
+                # 对于后一章节，只保留标题
                 if 'next_chapter' in book_data and 'text' in book_data['next_chapter']:
                     book_data['next_chapter']['text'] = ''
                 
@@ -86,7 +106,7 @@ def save_reading_contents():
         with open(data_file, 'w', encoding='utf-8') as f:
             json.dump(metadata_copy, f, ensure_ascii=False, indent=2)
         
-        app.logger.info(f'已保存 {len(metadata_copy)} 条阅读记录元数据')
+        app.logger.info(f'已保存 {len(metadata_copy)} 条阅读记录，包含部分文本内容')
     except Exception as e:
         app.logger.error(f'保存阅读内容数据时出错: {str(e)}')
 
@@ -343,6 +363,9 @@ def save_reading_content():
         cfi = data.get('cfi')
         chapter_href = data.get('chapter_href')
         chapter_id = data.get('chapter_id')
+        percentage = data.get('percentage', 0)
+        text_position = data.get('text_position', 0)
+        text_content_size = data.get('text_content_size', 0)
         
         if not book_filename or not cfi or not chapter_href:
             return jsonify({'error': '缺少必要参数'}), 400
@@ -357,6 +380,10 @@ def save_reading_content():
         
         # 安全地更新阅读内容存储
         with reading_contents_lock:
+            # 检查是否已有该书的记录
+            existing_record = reading_contents.get(book_filename, {})
+            
+            # 更新记录
             reading_contents[book_filename] = {
                 'timestamp': os.path.getmtime(book_path),
                 'cfi': cfi,
@@ -364,13 +391,23 @@ def save_reading_content():
                 'prev_chapter': content_data['prev'],
                 'next_chapter': content_data['next'],
                 'chapter_title': data.get('chapter_title', ''),
-                'percentage': data.get('percentage', 0),
+                'percentage': percentage,
                 'chapter_href': chapter_href,
-                'chapter_id': chapter_id
+                'chapter_id': chapter_id,
+                'content_length': len(content_data['current'].get('text', '')),
+                'text_position': text_position,
+                'text_content_size': text_content_size
             }
+            
+            # 记录日志
+            chapter_title = data.get('chapter_title', '')
+            app.logger.info(f'已保存用户阅读内容: {book_filename}, 章节: {chapter_title}, 进度: {percentage:.2%}, 文本位置: {text_position}/{text_content_size}')
         
-        app.logger.info(f'已保存用户阅读内容: {book_filename}, 章节: {data.get("chapter_title", "")}')
-        return jsonify({'success': True, 'message': '阅读内容已保存'})
+        return jsonify({
+            'success': True, 
+            'message': '阅读内容已保存',
+            'content_size': len(content_data['current'].get('text', ''))
+        })
         
     except Exception as e:
         app.logger.error(f'保存阅读内容时出错: {str(e)}')

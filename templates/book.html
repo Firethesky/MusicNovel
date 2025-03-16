@@ -169,7 +169,7 @@
             // 获取章节信息
             const chapterHref = currentLocation.start.href;
             const chapterTitle = currentLocation.start.chapterTitle || '';
-            const percentageRead = currentLocation.start.percentage;
+            let percentageRead = currentLocation.start.percentage || 0;
             
             // 获取当前章节ID
             let currentChapterId = '';
@@ -178,6 +178,32 @@
                 if (spineItem) {
                     currentChapterId = spineItem.idref;
                 }
+            }
+            
+            // 获取更详细的位置信息
+            let textPosition = 0;
+            let textContentSize = 0;
+            
+            // 尝试获取更精确的文本位置信息
+            try {
+                // 获取当前视图中可见内容的信息
+                const visibleContents = rendition.getContents();
+                if (visibleContents && visibleContents.length > 0) {
+                    const viewportRect = visibleContents[0].viewport();
+                    const range = document.createRange();
+                    const content = visibleContents[0].content;
+                    
+                    // 计算文档总长度
+                    const bodyContent = content.body.textContent;
+                    textContentSize = bodyContent ? bodyContent.length : 0;
+                    
+                    // 计算可见内容前文本的大致长度
+                    if (percentageRead > 0 && textContentSize > 0) {
+                        textPosition = Math.floor(percentageRead * textContentSize);
+                    }
+                }
+            } catch (e) {
+                console.warn('获取精确位置信息失败:', e);
             }
             
             // 发送到服务器
@@ -192,7 +218,9 @@
                     chapter_href: chapterHref,
                     chapter_title: chapterTitle,
                     chapter_id: currentChapterId,
-                    percentage: percentageRead
+                    percentage: percentageRead,
+                    text_position: textPosition,
+                    text_content_size: textContentSize
                 })
             })
             .then(response => {
