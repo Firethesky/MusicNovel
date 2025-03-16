@@ -1,0 +1,13 @@
+novel-reader/
+│── app.py                 # Flask 主程序
+│── config.py              # 配置文件（数据库连接）
+│── requirements.txt       # 依赖库
+│── static/                # 静态文件（CSS、JS、图片）
+│── templates/             # HTML 模板
+│   │── index.html         # 小说列表页面
+│   │── novel.html         # 小说详情页面
+│   │── read.html          # 小说阅读页面
+│── models.py              # 数据库模型
+│── routes.py              # 路由管理
+│── database.sql           # 数据库初始化 SQL
+└── migrations/            # 数据库迁移文件（可选）

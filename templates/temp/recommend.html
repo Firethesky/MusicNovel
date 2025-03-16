@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>🎵 BGM推荐</h2>
+<form action="{{ url_for('recommend') }}" method="post">
+  <textarea name="text" rows="6" style="width: 100%;" placeholder="输入文章内容..."></textarea>
+  <br><br>
+  <button type="submit">推荐背景音乐</button>
+</form>
+{% endblock %}

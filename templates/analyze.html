@@ -1,0 +1,12 @@
+{% if not request.headers.get('X-Requested-With') %}
+{% extends "base.html" %}
+{% endif %}
+
+{% block content %}
+<h2>📊 音乐情感分析</h2>
+<form action="{{ url_for('analyze') }}" method="post" enctype="multipart/form-data">
+  <input type="file" name="music_file">
+  <br><br>
+  <button type="submit">分析音乐情感</button>
+</form>
+{% endblock %}

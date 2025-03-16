@@ -1,0 +1,15 @@
+{% if not request.headers.get('X-Requested-With') %}
+{% extends "base.html" %}
+{% endif %}
+
+{% block content %}
+<header>
+  <h1>文音共鸣</h1>
+</header>
+<h2>欢迎来到 文音共鸣</h2>
+<p>您可以：</p>
+<ul>
+  <li>📖 输入文章或段落内容，匹配对应的背景音乐</li>
+  <li>🎵 上传音乐文件，分析其情感属性</li>
+</ul>
+{% endblock %}

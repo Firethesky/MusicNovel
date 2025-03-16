@@ -1,0 +1,608 @@
+{% if not request.headers.get('X-Requested-With') %}
+{% extends "base.html" %}
+{% endif %}
+
+{% block content %}
+<style>
+    #reader {
+        width: 100%;
+        height: calc(100vh - 200px);
+        margin: 20px 0;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    .controls {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+        margin: 20px 0;
+    }
+
+    .controls button {
+        padding: 8px 16px;
+        border: none;
+        border-radius: 4px;
+        background: #4CAF50;
+        color: white;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+
+    .controls button:hover {
+        background: #45a049;
+        transform: translateY(-2px);
+    }
+
+    .back-to-shelf {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        padding: 8px 16px;
+        border: none;
+        border-radius: 4px;
+        background: #666;
+        color: white;
+        cursor: pointer;
+        transition: all 0.3s ease;
+    }
+
+    .back-to-shelf:hover {
+        background: #555;
+        transform: translateY(-2px);
+    }
+</style>
+
+<!-- 返回书架按钮 -->
+<button class="back-to-shelf nav-link" data-url="{{ url_for('bookshelf') }}" onclick="saveProgressBeforeNavigate()">返回书架</button>
+<!-- EPUB 容器 -->
+<div id="reader"></div>
+
+<!-- 控制按钮 -->
+<div class="controls">
+    <button onclick="prevPage()">上一页</button>
+    <button onclick="nextPage()">下一页</button>
+    <button onclick="toggleNightMode()">夜间模式</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+<script>
+    let book;
+    let rendition;
+    let isNightMode = false;
+    let retryCount = 0;
+    const MAX_RETRIES = 3;
+    let keydownHandler = null;
+    let autoSaveInterval = null;
+    const AUTO_SAVE_INTERVAL = 30000; // 30秒自动保存一次
+    let saveProgressPromise = null;
+
+    // 清理现有实例和事件监听器
+    function cleanup() {
+        return new Promise((resolve) => {
+            // 确保进度保存完成
+            ensureProgressSaved().then(() => {
+                // 清除自动保存定时器
+                if (autoSaveInterval) {
+                    clearInterval(autoSaveInterval);
+                    autoSaveInterval = null;
+                }
+
+                // 移除键盘事件监听器
+                if (keydownHandler) {
+                    document.removeEventListener('keydown', keydownHandler);
+                    keydownHandler = null;
+                }
+
+                // 销毁现有的rendition实例
+                if (rendition) {
+                    try {
+                        rendition.destroy();
+                        rendition = null;
+                    } catch (e) {
+                        console.error('Error destroying rendition:', e);
+                    }
+                }
+
+                // 销毁现有的book实例
+                if (book) {
+                    try {
+                        book.destroy();
+                        book = null;
+                    } catch (e) {
+                        console.error('Error destroying book:', e);
+                    }
+                }
+
+                // 清理reader容器
+                const readerElement = document.getElementById("reader");
+                if (readerElement) {
+                    readerElement.innerHTML = '';
+                }
+
+                // 重置其他状态
+                isNightMode = false;
+                retryCount = 0;
+                saveProgressPromise = null;
+
+                // 等待一小段时间确保清理完成
+                setTimeout(resolve, 100);
+            });
+        });
+    }
+
+    // 保存阅读进度
+    function saveReadingProgress(cfi) {
+        if (!cfi || !book) return;
+        
+        const bookFilename = "{{ book_filename }}";
+        console.log(`Saving progress for ${bookFilename}:`, cfi);
+        
+        // 如果已经有保存操作在进行，等待它完成
+        if (saveProgressPromise) {
+            saveProgressPromise = saveProgressPromise.then(() => {
+                return saveProgressToStorage(cfi, bookFilename);
+            });
+        } else {
+            saveProgressPromise = saveProgressToStorage(cfi, bookFilename);
+        }
+        
+        // 同时发送当前阅读内容到服务器
+        if (rendition) {
+            sendCurrentContentToServer(cfi, bookFilename);
+        }
+        
+        return saveProgressPromise;
+    }
+
+    // 发送当前阅读内容到服务器
+    function sendCurrentContentToServer(cfi, bookFilename) {
+        try {
+            if (!rendition || !book) return;
+            
+            // 获取当前位置信息
+            const currentLocation = rendition.currentLocation();
+            if (!currentLocation || !currentLocation.start) return;
+            
+            // 获取章节信息
+            const chapterHref = currentLocation.start.href;
+            const chapterTitle = currentLocation.start.chapterTitle || '';
+            const percentageRead = currentLocation.start.percentage;
+            
+            // 获取当前章节ID
+            let currentChapterId = '';
+            if (chapterHref) {
+                const spineItem = book.spine.get(chapterHref);
+                if (spineItem) {
+                    currentChapterId = spineItem.idref;
+                }
+            }
+            
+            // 发送到服务器
+            fetch('/save_reading_content', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    book_filename: bookFilename,
+                    cfi: cfi,
+                    chapter_href: chapterHref,
+                    chapter_title: chapterTitle,
+                    chapter_id: currentChapterId,
+                    percentage: percentageRead
+                })
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`服务器响应错误: ${response.status}`);
+                }
+                return response.json();
+            })
+            .then(data => {
+                console.log('内容保存成功:', data);
+            })
+            .catch(error => {
+                console.error('保存阅读内容到服务器失败:', error);
+            });
+        } catch (e) {
+            console.error('处理阅读内容时出错:', e);
+        }
+    }
+
+    // 实际保存进度到存储的函数
+    function saveProgressToStorage(cfi, bookFilename) {
+        return new Promise((resolve, reject) => {
+            try {
+                // 获取当前书籍信息
+                const currentBookTitle = book.package.metadata.title;
+                const currentChapter = rendition ? rendition.currentLocation().start.chapterTitle : '';
+                
+                const progress = {
+                    cfi: cfi,
+                    timestamp: new Date().getTime(),
+                    bookTitle: currentBookTitle,
+                    lastChapter: currentChapter,
+                    bookFilename: bookFilename,
+                    version: '1.0' // 添加版本号用于未来数据结构升级
+                };
+                
+                // 获取所有书籍的进度
+                let allProgress = JSON.parse(localStorage.getItem('books_progress') || '{}');
+                
+                // 检查存储大小
+                const newProgress = JSON.stringify({...allProgress, [bookFilename]: progress});
+                if (newProgress.length > 5 * 1024 * 1024) { // 5MB限制
+                    // 删除最旧的进度
+                    const sortedBooks = Object.entries(allProgress)
+                        .sort(([,a], [,b]) => a.timestamp - b.timestamp);
+                    while (newProgress.length > 5 * 1024 * 1024 && sortedBooks.length > 0) {
+                        delete allProgress[sortedBooks.shift()[0]];
+                    }
+                }
+                
+                // 更新当前书籍的进度
+                allProgress[bookFilename] = progress;
+                // 保存所有进度
+                localStorage.setItem('books_progress', JSON.stringify(allProgress));
+                console.log('Progress saved successfully');
+                resolve();
+            } catch (e) {
+                console.error('Error saving progress:', e);
+                reject(e);
+            }
+        });
+    }
+
+    // 获取保存的阅读进度
+    function getReadingProgress() {
+        const bookFilename = "{{ book_filename }}";
+        try {
+            // 获取所有书籍的进度
+            const allProgress = JSON.parse(localStorage.getItem('books_progress') || '{}');
+            const progress = allProgress[bookFilename];
+            
+            if (!progress) return null;
+            
+            // 验证进度是否有效
+            if (!progress.cfi || !progress.timestamp || !progress.bookFilename || !progress.version) {
+                console.warn('Invalid progress data found');
+                return null;
+            }
+            
+            // 验证进度是否属于当前书籍
+            if (progress.bookFilename !== bookFilename) {
+                console.warn('Progress data does not match current book');
+                return null;
+            }
+            
+            // 检查进度是否过期（30天）
+            const thirtyDaysAgo = new Date().getTime() - (30 * 24 * 60 * 60 * 1000);
+            if (progress.timestamp < thirtyDaysAgo) {
+                console.log('Progress expired, resetting');
+                delete allProgress[bookFilename];
+                localStorage.setItem('books_progress', JSON.stringify(allProgress));
+                return null;
+            }
+            
+            // 验证CFI是否有效
+            if (!isValidCFI(progress.cfi)) {
+                console.warn('Invalid CFI found in progress data');
+                return null;
+            }
+            
+            console.log(`Retrieved progress for ${bookFilename}:`, progress);
+            return progress;
+        } catch (e) {
+            console.error('Error getting progress:', e);
+            return null;
+        }
+    }
+
+    // 验证CFI是否有效
+    function isValidCFI(cfi) {
+        if (!cfi || typeof cfi !== 'string') return false;
+        // 检查CFI格式是否符合epub.js的规范
+        return /^epubcfi\([^)]+\)$/.test(cfi);
+    }
+
+    // 确保进度保存完成
+    function ensureProgressSaved() {
+        return new Promise((resolve) => {
+            if (rendition && book) {
+                const currentLocation = rendition.currentLocation();
+                if (currentLocation && currentLocation.start) {
+                    saveReadingProgress(currentLocation.start.cfi)
+                        .then(() => resolve())
+                        .catch(() => resolve()); // 即使保存失败也继续执行
+                } else {
+                    resolve();
+                }
+            } else {
+                resolve();
+            }
+        });
+    }
+
+    // 保存夜间模式状态
+    function saveNightModeState() {
+        const bookFilename = "{{ book_filename }}";
+        try {
+            const nightModeStates = JSON.parse(localStorage.getItem('night_mode_states') || '{}');
+            nightModeStates[bookFilename] = isNightMode;
+            localStorage.setItem('night_mode_states', JSON.stringify(nightModeStates));
+            console.log(`Night mode state saved for ${bookFilename}:`, isNightMode);
+        } catch (e) {
+            console.error('Error saving night mode state:', e);
+        }
+    }
+
+    // 获取夜间模式状态
+    function getNightModeState() {
+        const bookFilename = "{{ book_filename }}";
+        try {
+            const nightModeStates = JSON.parse(localStorage.getItem('night_mode_states') || '{}');
+            const state = nightModeStates[bookFilename] || false;
+            console.log(`Retrieved night mode state for ${bookFilename}:`, state);
+            return state;
+        } catch (e) {
+            console.error('Error getting night mode state:', e);
+            return false;
+        }
+    }
+
+    // 初始化自动保存
+    function initializeAutoSave() {
+        if (autoSaveInterval) {
+            clearInterval(autoSaveInterval);
+        }
+        
+        autoSaveInterval = setInterval(() => {
+            if (rendition) {
+                const currentLocation = rendition.currentLocation();
+                if (currentLocation && currentLocation.start) {
+                    saveReadingProgress(currentLocation.start.cfi);
+                }
+            }
+        }, AUTO_SAVE_INTERVAL);
+    }
+
+    // 初始化函数
+    function initializeReader() {
+        console.log('Initializing reader...');
+        
+        // 清理现有实例和事件监听器
+        cleanup().then(() => {
+            // 检查必要的库是否加载
+            if (typeof ePub === 'undefined') {
+                console.error('EPUB.js library not loaded!');
+                alert('电子书阅读器组件加载失败，请刷新页面重试。');
+                return;
+            }
+
+            // 从URL获取书籍文件名
+            const bookUrl = '/uploads/' + "{{ book_filename }}";
+            console.log('Loading book from:', bookUrl);
+            
+            // 首先测试文件是否可访问
+            fetch(bookUrl, {
+                method: 'GET',
+                headers: {
+                    'Cache-Control': 'no-cache',
+                    'Pragma': 'no-cache'
+                }
+            })
+            .then(response => {
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                console.log('File accessible, loading content...');
+                return response.blob();
+            })
+            .then(blob => {
+                console.log('Content loaded, initializing book...');
+                return initBook(blob);
+            })
+            .catch(error => {
+                console.error('Error accessing book file:', error);
+                if (retryCount < MAX_RETRIES) {
+                    console.log(`Retrying... (${retryCount + 1}/${MAX_RETRIES})`);
+                    retryCount++;
+                    setTimeout(initializeReader, 1000); // 1秒后重试
+                } else {
+                    alert('无法加载电子书文件，请确保文件存在且可访问。');
+                }
+            });
+        });
+    }
+
+    function initBook(bookData) {
+        return new Promise((resolve, reject) => {
+            // 确保reader容器存在
+            const readerElement = document.getElementById("reader");
+            if (!readerElement) {
+                console.error('Reader element not found!');
+                reject(new Error('Reader element not found'));
+                return;
+            }
+
+            try {
+                // 创建新的book实例
+                book = ePub(bookData);
+
+                // 添加错误处理
+                book.on('epubjs:error', error => {
+                    console.error('EPUB.js error:', error);
+                });
+
+                // 等待book准备完成
+                book.ready.then(() => {
+                    console.log('Book ready, creating rendition...');
+                    rendition = book.renderTo("reader", {
+                        width: "100%",
+                        height: "100%",
+                        spread: "none",
+                        flow: "paginated",
+                        minSpreadWidth: 0
+                    });
+                    
+                    // 设置默认的字体大小和样式
+                    rendition.themes.fontSize("18px");
+                    
+                    // 添加自定义样式
+                    rendition.themes.default({
+                        p: {
+                            margin: "0.5em 0",
+                            'line-height': '1.5'
+                        },
+                        body: {
+                            'padding': '20px 40px',
+                            'box-sizing': 'border-box'
+                        }
+                    });
+
+                    // 获取保存的进度和夜间模式状态
+                    const progress = getReadingProgress();
+                    isNightMode = getNightModeState();
+
+                    // 显示书籍
+                    return rendition.display().then(() => {
+                        // 如果有保存的进度，跳转到保存的位置
+                        if (progress && progress.cfi) {
+                            console.log('Restoring saved progress:', progress.cfi);
+                            rendition.display(progress.cfi).catch(error => {
+                                console.error('Error restoring progress:', error);
+                                // 如果恢复进度失败，从头开始阅读
+                                rendition.display();
+                            });
+                        }
+                        // 如果保存了夜间模式状态，应用它
+                        if (isNightMode) {
+                            rendition.themes.register("dark", {
+                                body: {
+                                    color: "#ffffff",
+                                    background: "#333333"
+                                }
+                            });
+                            rendition.themes.select("dark");
+                        }
+                        
+                        // 添加键盘事件监听
+                        keydownHandler = function(e) {
+                            // 左右方向键或PageUp/PageDown键导航
+                            if (e.key == "ArrowLeft" || e.key == "PageUp") {
+                                prevPage();
+                            }
+                            
+                            if (e.key == "ArrowRight" || e.key == "PageDown") {
+                                nextPage();
+                            }
+                        };
+                        
+                        document.addEventListener('keydown', keydownHandler);
+                        
+                        // 添加页面变更监听器
+                        rendition.on('relocated', function(location) {
+                            if (location && location.start) {
+                                saveReadingProgress(location.start.cfi);
+                            }
+                        });
+                        
+                        // 初始化自动保存
+                        initializeAutoSave();
+                        resolve();
+                    });
+                })
+                .catch(error => {
+                    console.error('Error displaying book:', error);
+                    reject(error);
+                });
+
+            } catch (error) {
+                console.error('Error initializing book:', error);
+                reject(error);
+            }
+        });
+    }
+
+    function prevPage() {
+        if (rendition) {
+            rendition.prev().then(() => {
+                // 获取更新后的位置并发送内容
+                const currentLocation = rendition.currentLocation();
+                if (currentLocation && currentLocation.start) {
+                    saveReadingProgress(currentLocation.start.cfi);
+                }
+            }).catch(error => {
+                console.error('Error navigating to previous page:', error);
+            });
+        }
+    }
+
+    function nextPage() {
+        if (rendition) {
+            rendition.next().then(() => {
+                // 获取更新后的位置并发送内容
+                const currentLocation = rendition.currentLocation();
+                if (currentLocation && currentLocation.start) {
+                    saveReadingProgress(currentLocation.start.cfi);
+                }
+            }).catch(error => {
+                console.error('Error navigating to next page:', error);
+            });
+        }
+    }
+
+    function toggleNightMode() {
+        try {
+            isNightMode = !isNightMode;
+            if (isNightMode) {
+                rendition.themes.register("dark", {
+                    body: {
+                        color: "#ffffff",
+                        background: "#333333"
+                    }
+                });
+                rendition.themes.select("dark");
+            } else {
+                rendition.themes.select("default");
+            }
+            // 保存夜间模式状态
+            saveNightModeState();
+        } catch (error) {
+            console.error('Error toggling night mode:', error);
+        }
+    }
+
+    // 添加保存进度函数
+    function saveProgressBeforeNavigate() {
+        if (rendition) {
+            const currentLocation = rendition.currentLocation();
+            if (currentLocation && currentLocation.start) {
+                saveReadingProgress(currentLocation.start.cfi);
+            }
+        }
+    }
+
+    // 等待文档加载完成后初始化阅读器
+    $(document).ready(function() {
+        console.log('Document ready, initializing reader...');
+        setTimeout(initializeReader, 100); // 稍微延迟初始化，确保DOM完全加载
+    });
+
+    // 在页面卸载前保存当前进度
+    window.addEventListener('beforeunload', function() {
+        if (rendition && book) {
+            const currentLocation = rendition.currentLocation();
+            if (currentLocation && currentLocation.start) {
+                saveReadingProgress(currentLocation.start.cfi);
+                saveNightModeState();
+            }
+        }
+        // 清理实例和事件监听器
+        cleanup();
+    });
+</script>
+{% endblock %} 
