@@ -3,7 +3,6 @@ import base64
 import json
 import os
 import threading
-import time
 from threading import Lock
 
 import ebooklib
@@ -29,6 +28,7 @@ reading_contents_lock = Lock()
 save_timer = None
 SAVE_INTERVAL = 300  # 5分钟保存一次数据
 
+
 def load_reading_contents():
     """从文件加载保存的阅读内容"""
     global reading_contents
@@ -48,13 +48,14 @@ def load_reading_contents():
                             content['prev_chapter'] = {'text': '', 'title': ''}
                         if not content.get('next_chapter'):
                             content['next_chapter'] = {'text': '', 'title': ''}
-                        
+
                         # 保存到全局变量中
                         reading_contents[book_filename] = content
-                
+
                 app.logger.info(f'已加载 {len(loaded_data)} 条阅读记录，包含部分文本内容')
     except Exception as e:
         app.logger.error(f'加载阅读内容数据时出错: {str(e)}')
+
 
 def save_reading_contents():
     """将阅读内容保存到文件"""
@@ -66,49 +67,51 @@ def save_reading_contents():
             for book_filename, content in reading_contents.items():
                 # 深拷贝，不影响原数据
                 book_data = json.loads(json.dumps(content))
-                
+
                 # 对于当前章节，保留有限的文本内容（当前位置及后面的1000字）
                 if 'current_chapter' in book_data and 'text' in book_data['current_chapter']:
                     full_text = book_data['current_chapter']['text']
-                    
+
                     # 尝试使用更精确的文本位置
                     text_position = book_data.get('text_position', 0)
-                    
+
                     # 如果有精确位置，使用它；否则使用百分比估算
                     if text_position > 0 and full_text:
                         # 确保位置不超出范围
                         current_pos = min(text_position, len(full_text) - 1) if len(full_text) > 0 else 0
                         # 保留当前位置及后面的1000字
-                        book_data['current_chapter']['text'] = full_text[current_pos:current_pos+1000]
+                        book_data['current_chapter']['text'] = full_text[current_pos:current_pos + 1000]
                     else:
                         # 使用百分比估算位置
                         percentage = book_data.get('percentage', 0)
                         if percentage > 0 and full_text:
                             # 根据百分比计算当前位置
-                            current_pos = min(int(len(full_text) * percentage), len(full_text) - 1) if len(full_text) > 0 else 0
+                            current_pos = min(int(len(full_text) * percentage), len(full_text) - 1) if len(
+                                full_text) > 0 else 0
                             # 保留当前位置及后面的1000字
-                            book_data['current_chapter']['text'] = full_text[current_pos:current_pos+1000]
+                            book_data['current_chapter']['text'] = full_text[current_pos:current_pos + 1000]
                         else:
                             # 如果没有位置信息，保留前1000字
                             book_data['current_chapter']['text'] = full_text[:1000] if full_text else ''
-                        
+
                 # 对于前一章节，只保留标题
                 if 'prev_chapter' in book_data and 'text' in book_data['prev_chapter']:
                     book_data['prev_chapter']['text'] = ''
-                    
+
                 # 对于后一章节，只保留标题
                 if 'next_chapter' in book_data and 'text' in book_data['next_chapter']:
                     book_data['next_chapter']['text'] = ''
-                
+
                 metadata_copy[book_filename] = book_data
-        
+
         # 写入文件
         with open(data_file, 'w', encoding='utf-8') as f:
             json.dump(metadata_copy, f, ensure_ascii=False, indent=2)
-        
+
         app.logger.info(f'已保存 {len(metadata_copy)} 条阅读记录，包含部分文本内容')
     except Exception as e:
         app.logger.error(f'保存阅读内容数据时出错: {str(e)}')
+
 
 def schedule_save():
     """定时保存数据的函数"""
@@ -117,6 +120,7 @@ def schedule_save():
     save_timer = threading.Timer(SAVE_INTERVAL, schedule_save)
     save_timer.daemon = True  # 设为守护线程，主线程结束时自动结束
     save_timer.start()
+
 
 # 初始化应用数据
 with app.app_context():
@@ -130,6 +134,7 @@ with app.app_context():
 
 # 添加一个标志位，表示是否已初始化
 _is_initialized = False
+
 
 @app.before_request
 def ensure_initialization():
@@ -146,6 +151,7 @@ def ensure_initialization():
         except Exception as e:
             app.logger.error(f"首次请求初始化数据时出错: {str(e)}")
 
+
 # 应用关闭时保存数据
 def save_on_exit():
     """应用退出时保存数据"""
@@ -153,14 +159,17 @@ def save_on_exit():
         save_timer.cancel()
     save_reading_contents()
 
+
 # 注册应用上下文关闭时的操作
 @app.teardown_appcontext
 def teardown_db(exception=None):
     """应用上下文结束时执行的操作"""
     save_on_exit()
 
+
 # 为了向后兼容，也保留atexit注册
 atexit.register(save_on_exit)
+
 
 @app.route('/')
 def home():
@@ -173,19 +182,19 @@ def uploaded_file(filename):
     try:
         file_path = os.path.join(os.path.abspath(app.config['UPLOAD_FOLDER']), filename)
         app.logger.info(f'Requested file path: {file_path}')
-        
+
         if not os.path.exists(file_path):
             app.logger.error(f'File not found: {file_path}')
             return jsonify({'error': 'File not found'}), 404
-            
+
         if not os.path.isfile(file_path):
             app.logger.error(f'Not a file: {file_path}')
             return jsonify({'error': 'Not a file'}), 400
-            
+
         if not os.access(file_path, os.R_OK):
             app.logger.error(f'File not readable: {file_path}')
             return jsonify({'error': 'File not readable'}), 403
-        
+
         app.logger.info(f'Serving file: {file_path}')
         try:
             response = send_from_directory(os.path.abspath(app.config['UPLOAD_FOLDER']), filename)
@@ -209,11 +218,11 @@ def bookshelf():
         epub_files = []
         upload_dir = os.path.abspath(app.config['UPLOAD_FOLDER'])
         app.logger.info(f'Scanning directory: {upload_dir}')
-        
+
         if not os.path.exists(upload_dir):
             app.logger.warning(f'Upload directory does not exist, creating: {upload_dir}')
             os.makedirs(upload_dir)
-            
+
         for file in os.listdir(upload_dir):
             file_path = os.path.join(upload_dir, file)
             if file.lower().endswith('.epub') and os.path.isfile(file_path) and os.access(file_path, os.R_OK):
@@ -221,7 +230,7 @@ def bookshelf():
                 app.logger.info(f'Found readable EPUB file: {file}')
             else:
                 app.logger.warning(f'Skipping file: {file} (not an EPUB or not readable)')
-                
+
         return render_template('bookshelf.html', books=epub_files)
     except Exception as e:
         app.logger.error(f'Error in bookshelf route: {str(e)}')
@@ -253,7 +262,7 @@ def upload_book():
             file_path = os.path.join(os.path.abspath(app.config['UPLOAD_FOLDER']), filename)
             app.logger.info(f'Saving file to: {file_path}')
             file.save(file_path)
-            
+
             # 验证文件是否成功保存和可读
             if os.path.exists(file_path) and os.path.isfile(file_path) and os.access(file_path, os.R_OK):
                 app.logger.info('File successfully saved and readable')
@@ -357,7 +366,7 @@ def save_reading_content():
     try:
         if not request.is_json:
             return jsonify({'error': '请求必须是JSON格式'}), 400
-        
+
         data = request.get_json()
         book_filename = data.get('book_filename')
         cfi = data.get('cfi')
@@ -366,23 +375,23 @@ def save_reading_content():
         percentage = data.get('percentage', 0)
         text_position = data.get('text_position', 0)
         text_content_size = data.get('text_content_size', 0)
-        
+
         if not book_filename or not cfi or not chapter_href:
             return jsonify({'error': '缺少必要参数'}), 400
-        
+
         # 获取书籍完整路径
         book_path = os.path.join(app.config['UPLOAD_FOLDER'], book_filename)
         if not os.path.exists(book_path):
             return jsonify({'error': '书籍文件不存在'}), 404
-        
+
         # 提取当前章节和前后章节内容
         content_data = extract_chapter_contents(book_path, chapter_href, chapter_id)
-        
+
         # 安全地更新阅读内容存储
         with reading_contents_lock:
             # 检查是否已有该书的记录
             existing_record = reading_contents.get(book_filename, {})
-            
+
             # 更新记录
             reading_contents[book_filename] = {
                 'timestamp': os.path.getmtime(book_path),
@@ -398,45 +407,47 @@ def save_reading_content():
                 'text_position': text_position,
                 'text_content_size': text_content_size
             }
-            
+
             # 记录日志
             chapter_title = data.get('chapter_title', '')
-            app.logger.info(f'已保存用户阅读内容: {book_filename}, 章节: {chapter_title}, 进度: {percentage:.2%}, 文本位置: {text_position}/{text_content_size}')
-        
+            app.logger.info(
+                f'已保存用户阅读内容: {book_filename}, 章节: {chapter_title}, 进度: {percentage:.2%}, 文本位置: {text_position}/{text_content_size}')
+
         return jsonify({
-            'success': True, 
+            'success': True,
             'message': '阅读内容已保存',
             'content_size': len(content_data['current'].get('text', ''))
         })
-        
+
     except Exception as e:
         app.logger.error(f'保存阅读内容时出错: {str(e)}')
         return jsonify({'error': f'服务器处理错误: {str(e)}'}), 500
+
 
 def extract_chapter_contents(book_path, chapter_href, chapter_id):
     """从EPUB中提取当前章节及前后章节的内容"""
     try:
         # 读取EPUB文件
         book = epub.read_epub(book_path)
-        
+
         # 初始化返回数据
         result = {
             'current': {'text': '', 'title': ''},
-            'prev': {'text': '', 'title': ''}, 
+            'prev': {'text': '', 'title': ''},
             'next': {'text': '', 'title': ''}
         }
-        
+
         # 获取spine项目列表（书籍的章节顺序）
         spine_items = list(book.spine)
         current_index = -1
-        
+
         # 先通过chapter_id查找当前章节索引
         if chapter_id:
             for i, item in enumerate(spine_items):
                 if item[0] == chapter_id:  # spine格式为(id, linear)
                     current_index = i
                     break
-        
+
         # 如果找不到，再通过href查找
         if current_index == -1 and chapter_href:
             for i, item in enumerate(spine_items):
@@ -445,12 +456,12 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
                 if item_obj and item_obj.get_name() == chapter_href or chapter_href.endswith(item_obj.get_name()):
                     current_index = i
                     break
-        
+
         if current_index == -1:
             # 如果仍然找不到，记录错误
             app.logger.error(f'无法在EPUB中找到章节: {chapter_href}, ID: {chapter_id}')
             return result
-        
+
         # 获取当前章节内容
         current_item_id = spine_items[current_index][0]
         current_item = book.get_item_with_id(current_item_id)
@@ -462,7 +473,7 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
             title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
             if title_tag:
                 result['current']['title'] = title_tag.get_text(strip=True)
-        
+
         # 获取前一章内容（如果存在）
         if current_index > 0:
             prev_item_id = spine_items[current_index - 1][0]
@@ -474,7 +485,7 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
                 title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
                 if title_tag:
                     result['prev']['title'] = title_tag.get_text(strip=True)
-        
+
         # 获取后一章内容（如果存在）
         if current_index < len(spine_items) - 1:
             next_item_id = spine_items[current_index + 1][0]
@@ -486,16 +497,17 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
                 title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
                 if title_tag:
                     result['next']['title'] = title_tag.get_text(strip=True)
-        
+
         return result
-        
+
     except Exception as e:
         app.logger.error(f'提取章节内容时出错: {str(e)}')
         return {
             'current': {'text': '', 'title': ''},
-            'prev': {'text': '', 'title': ''}, 
+            'prev': {'text': '', 'title': ''},
             'next': {'text': '', 'title': ''}
         }
+
 
 # 添加一个API接口用于检索已保存的阅读内容（可用于调试或其他功能）
 @app.route('/api/reading_content/<filename>', methods=['GET'])
