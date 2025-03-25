@@ -149,7 +149,469 @@
     <div class="side"></div>
   </div>
 
+  <!-- 全局播放控制栏 -->
+  <div id="global-player" class="global-player">
+    <div class="mini-player-container">
+      <div class="mini-player-cover">
+        <img id="global-song-cover" src="{{ url_for('static', filename='images/bg.png') }}" alt="封面">
+      </div>
+      <div class="mini-player-info" onclick="navigateToMusicPlayer()">
+        <div class="song-name" id="global-song-name">未播放</div>
+        <div class="artist-name" id="global-artist-name">-</div>
+      </div>
+      <div class="mini-player-controls">
+        <button id="global-prev-btn" title="上一首"><i class="fas fa-step-backward"></i></button>
+        <button id="global-play-btn" title="播放/暂停"><i class="fas fa-play"></i></button>
+        <button id="global-next-btn" title="下一首"><i class="fas fa-step-forward"></i></button>
+        <button id="global-auto-play-btn" onclick="globalToggleAutoPlay()" title="连续播放"><i class="fas fa-sync-alt"></i></button>
+      </div>
+      <div class="mini-player-progress">
+        <div class="mini-progress-bar">
+          <div class="mini-progress" id="global-progress"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/js/all.min.js"></script>
   <script>
+    // 全局播放器功能
+    // 创建全局音频播放器变量
+    window.globalAudioPlayer = window.globalAudioPlayer || new Audio();
+    window.globalCurrentSongs = window.globalCurrentSongs || [];
+    window.globalCurrentSongIndex = window.globalCurrentSongIndex || -1;
+    window.globalLocalSongIndex = window.globalLocalSongIndex || -1;
+    window.globalIsPlaying = window.globalIsPlaying || false;
+    window.globalIsAutoPlay = window.globalIsAutoPlay || true;
+    window.globalPlayingSource = window.globalPlayingSource || '';
+
+    // 播放控制函数
+    function globalPlayPrevSong() {
+      // 根据当前播放源决定播放上一首
+      if (window.globalPlayingSource === 'search') {
+        if (window.globalCurrentSongIndex > 0) {
+          globalPlaySong(window.globalCurrentSongIndex - 1);
+        } else if (window.globalCurrentSongs.length > 0) {
+          globalPlaySong(window.globalCurrentSongs.length - 1);
+        }
+      } else if (window.globalPlayingSource === 'local') {
+        if (window.globalLocalSongIndex > 0) {
+          globalPlayLocalSong(window.globalLocalSongIndex - 1);
+        } else if (window.localSongs && window.localSongs.length > 0) {
+          globalPlayLocalSong(window.localSongs.length - 1);
+        }
+      }
+      updateGlobalPlayerUI();
+    }
+
+    function globalPlayNextSong() {
+      // 根据当前播放源决定播放下一首
+      if (window.globalPlayingSource === 'search') {
+        if (window.globalCurrentSongIndex < window.globalCurrentSongs.length - 1) {
+          globalPlaySong(window.globalCurrentSongIndex + 1);
+        } else if (window.globalCurrentSongs.length > 0) {
+          globalPlaySong(0);
+        }
+      } else if (window.globalPlayingSource === 'local') {
+        if (window.globalLocalSongIndex < window.localSongs.length - 1) {
+          globalPlayLocalSong(window.globalLocalSongIndex + 1);
+        } else if (window.localSongs && window.localSongs.length > 0) {
+          globalPlayLocalSong(0);
+        }
+      }
+      updateGlobalPlayerUI();
+    }
+
+    function globalTogglePlay() {
+      if (window.globalIsPlaying) {
+        window.globalAudioPlayer.pause();
+        window.globalIsPlaying = false;
+        document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-play"></i>';
+        if (document.getElementById('play-btn')) {
+          document.getElementById('play-btn').innerHTML = '<i class="fas fa-play"></i>';
+        }
+      } else {
+        window.globalAudioPlayer.play()
+          .then(() => {
+            window.globalIsPlaying = true;
+            document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+            if (document.getElementById('play-btn')) {
+              document.getElementById('play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+            }
+          })
+          .catch(error => {
+            console.error('播放失败:', error);
+          });
+      }
+    }
+
+    // 播放搜索结果中的歌曲
+    function globalPlaySong(index) {
+      if (index < 0 || index >= window.globalCurrentSongs.length) return;
+      
+      const song = window.globalCurrentSongs[index];
+      window.globalCurrentSongIndex = index;
+      window.globalPlayingSource = 'search';
+      
+      // 更新全局播放器UI
+      document.getElementById('global-song-name').textContent = song.name;
+      document.getElementById('global-artist-name').textContent = song.artist;
+      
+      // 更新封面
+      if (song.pic) {
+        let picUrl = song.pic;
+        if (picUrl.startsWith('/data/')) {
+          picUrl = `${picUrl}?t=${new Date().getTime()}`;
+        }
+        document.getElementById('global-song-cover').src = picUrl;
+      } else {
+        document.getElementById('global-song-cover').src = "{{ url_for('static', filename='images/bg.png') }}";
+      }
+      
+      // 播放音乐
+      window.globalAudioPlayer.src = song.url;
+      window.globalAudioPlayer.play()
+        .then(() => {
+          window.globalIsPlaying = true;
+          document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+          // 同步更新主播放器界面（如果存在）
+          if (document.getElementById('play-btn')) {
+            document.getElementById('play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+          }
+        })
+        .catch(error => {
+          console.error('播放失败:', error);
+        });
+        
+      // 同步高亮显示当前歌曲（如果在当前页面）
+      try {
+        document.querySelectorAll('#song-list .song-item').forEach(item => {
+          item.classList.remove('active');
+        });
+        
+        const songElement = document.querySelector(`#song-list .song-item[data-index="${index}"]`);
+        if (songElement) {
+          songElement.classList.add('active');
+          songElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } catch (e) {
+        console.log('当前页面没有歌曲列表，忽略高亮操作');
+      }
+    }
+    
+    // 播放本地音乐列表中的歌曲
+    function globalPlayLocalSong(index) {
+      if (!window.localSongs || index < 0 || index >= window.localSongs.length) return;
+      
+      const song = window.localSongs[index];
+      window.globalLocalSongIndex = index;
+      window.globalPlayingSource = 'local';
+      
+      // 更新全局播放器UI
+      document.getElementById('global-song-name').textContent = song.name;
+      document.getElementById('global-artist-name').textContent = song.artist;
+      
+      // 更新封面
+      if (song.pic) {
+        let picUrl = song.pic;
+        if (picUrl.startsWith('/data/')) {
+          picUrl = `${picUrl}?t=${new Date().getTime()}`;
+        }
+        document.getElementById('global-song-cover').src = picUrl;
+      } else {
+        document.getElementById('global-song-cover').src = "{{ url_for('static', filename='images/bg.png') }}";
+      }
+      
+      // 播放音乐
+      window.globalAudioPlayer.src = song.url;
+      window.globalAudioPlayer.play()
+        .then(() => {
+          window.globalIsPlaying = true;
+          document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+          // 同步更新主播放器界面（如果存在）
+          if (document.getElementById('play-btn')) {
+            document.getElementById('play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+          }
+        })
+        .catch(error => {
+          console.error('播放失败:', error);
+        });
+        
+      // 同步高亮显示当前歌曲（如果在当前页面）
+      try {
+        document.querySelectorAll('#local-music-list .song-item').forEach(item => {
+          item.classList.remove('active');
+        });
+        
+        const songElement = document.querySelector(`#local-music-list .song-item[data-index="${index}"]`);
+        if (songElement) {
+          songElement.classList.add('active');
+          songElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      } catch (e) {
+        console.log('当前页面没有本地音乐列表，忽略高亮操作');
+      }
+    }
+    
+    // 更新全局播放器UI
+    function updateGlobalPlayerUI() {
+      // 更新进度条
+      const progress = window.globalAudioPlayer.duration ? 
+        (window.globalAudioPlayer.currentTime / window.globalAudioPlayer.duration) * 100 : 0;
+      document.getElementById('global-progress').style.width = progress + '%';
+    }
+    
+    // 音频结束事件处理
+    function globalAudioEndedHandler() {
+      if (window.globalIsAutoPlay) {
+        globalPlayNextSong();
+      } else {
+        window.globalIsPlaying = false;
+        document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-play"></i>';
+        document.getElementById('global-progress').style.width = '0%';
+      }
+    }
+    
+    // 初始化全局播放器
+    function initGlobalPlayer() {
+      // 添加事件监听器
+      window.globalAudioPlayer.addEventListener('timeupdate', updateGlobalPlayerUI);
+      window.globalAudioPlayer.addEventListener('ended', globalAudioEndedHandler);
+      
+      // 添加点击事件
+      document.getElementById('global-prev-btn').addEventListener('click', globalPlayPrevSong);
+      document.getElementById('global-play-btn').addEventListener('click', globalTogglePlay);
+      document.getElementById('global-next-btn').addEventListener('click', globalPlayNextSong);
+      
+      // 全局自动播放按钮状态
+      const autoPlayBtn = document.getElementById('global-auto-play-btn');
+      if (autoPlayBtn) {
+        autoPlayBtn.innerHTML = window.globalIsAutoPlay ? 
+          '<i class="fas fa-sync-alt"></i>' : 
+          '<i class="fas fa-times"></i>';
+        autoPlayBtn.title = window.globalIsAutoPlay ? "连续播放开启" : "连续播放关闭";
+      }
+      
+      // 恢复播放状态 (如果正在播放)
+      if (window.globalIsPlaying) {
+        document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+      }
+    }
+    
+    // 切换全局播放器显示/隐藏
+    function togglePlayerVisibility() {
+      const player = document.getElementById('global-player');
+      const icon = document.getElementById('player-toggle-icon');
+      
+      if (player.classList.contains('player-hidden')) {
+        player.classList.remove('player-hidden');
+        icon.className = 'fas fa-chevron-down';
+      } else {
+        player.classList.add('player-hidden');
+        icon.className = 'fas fa-chevron-up';
+      }
+    }
+    
+    // 全局自动播放切换
+    function globalToggleAutoPlay() {
+      window.globalIsAutoPlay = !window.globalIsAutoPlay;
+      const autoPlayBtn = document.getElementById('global-auto-play-btn');
+      if (autoPlayBtn) {
+        autoPlayBtn.innerHTML = window.globalIsAutoPlay ? 
+          '<i class="fas fa-sync-alt"></i>' : 
+          '<i class="fas fa-times"></i>';
+        autoPlayBtn.title = window.globalIsAutoPlay ? "连续播放开启" : "连续播放关闭";
+      }
+      
+      // 如果当前在音乐播放页面，也更新那里的状态
+      if (typeof isAutoPlay !== 'undefined') {
+        isAutoPlay = window.globalIsAutoPlay;
+        const mainAutoPlayBtn = document.getElementById('auto-play-btn');
+        if (mainAutoPlayBtn) {
+          mainAutoPlayBtn.innerHTML = isAutoPlay ? 
+            '<i class="fas fa-sync-alt"></i>' : 
+            '<i class="fas fa-times"></i>';
+        }
+        
+        // 更新提示文本
+        const tip = document.querySelector('.auto-play-tip');
+        if (tip) {
+          tip.textContent = isAutoPlay ? 
+            '已开启连续播放模式，歌曲播放完毕后将自动播放下一首' : 
+            '已关闭连续播放模式，歌曲播放完毕后将暂停';
+          tip.style.color = isAutoPlay ? '#4CAF50' : '#9E9E9E';
+        }
+      }
+    }
+    
+    // 导航到音乐播放页面
+    function navigateToMusicPlayer() {
+      // 检查是否在其他页面
+      if (window.location.pathname !== '/analyze') {
+        loadContent('/analyze');
+      }
+    }
+    
+    // 对播放器和主播放界面进行同步
+    function syncWithMainPlayer() {
+      // 如果存在音乐播放页面的函数，将它们与全局播放器连接
+      window.syncMainPlayerWithGlobal = function() {
+        // 监听播放页面的playSong函数
+        if (typeof window.playSong === 'function') {
+          const originalPlaySong = window.playSong;
+          window.playSong = function(index) {
+            originalPlaySong(index);
+            // 同步全局数据
+            window.globalCurrentSongs = window.currentSongs;
+            window.globalCurrentSongIndex = window.currentSongIndex;
+            window.globalPlayingSource = 'search';
+            // 更新全局播放控制UI
+            const song = window.currentSongs[index];
+            document.getElementById('global-song-name').textContent = song.name;
+            document.getElementById('global-artist-name').textContent = song.artist;
+            if (song.pic) {
+              let picUrl = song.pic;
+              if (picUrl.startsWith('/data/')) {
+                picUrl = `${picUrl}?t=${new Date().getTime()}`;
+              }
+              document.getElementById('global-song-cover').src = picUrl;
+            }
+            window.globalIsPlaying = window.isPlaying;
+            document.getElementById('global-play-btn').innerHTML = window.isPlaying ? 
+              '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+          };
+        }
+        
+        // 监听本地音乐播放函数
+        if (typeof window.playLocalSong === 'function') {
+          const originalPlayLocalSong = window.playLocalSong;
+          window.playLocalSong = function(index) {
+            originalPlayLocalSong(index);
+            // 同步全局数据
+            window.globalLocalSongIndex = window.localSongIndex;
+            window.globalPlayingSource = 'local';
+            // 更新全局播放控制UI
+            const song = window.localSongs[index];
+            document.getElementById('global-song-name').textContent = song.name;
+            document.getElementById('global-artist-name').textContent = song.artist;
+            if (song.pic) {
+              let picUrl = song.pic;
+              if (picUrl.startsWith('/data/')) {
+                picUrl = `${picUrl}?t=${new Date().getTime()}`;
+              }
+              document.getElementById('global-song-cover').src = picUrl;
+            }
+            window.globalIsPlaying = window.isPlaying;
+            document.getElementById('global-play-btn').innerHTML = window.isPlaying ? 
+              '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+          };
+        }
+        
+        // 监听播放/暂停功能
+        if (typeof window.togglePlay === 'function') {
+          const originalTogglePlay = window.togglePlay;
+          window.togglePlay = function() {
+            originalTogglePlay();
+            window.globalIsPlaying = window.isPlaying;
+            document.getElementById('global-play-btn').innerHTML = window.isPlaying ? 
+              '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+          };
+        }
+        
+        // 同步自动播放状态
+        if (typeof window.isAutoPlay !== 'undefined') {
+          window.globalIsAutoPlay = window.isAutoPlay;
+        }
+      };
+    }
+    
+    // 在文档加载完成后初始化全局播放器
+    document.addEventListener('DOMContentLoaded', function() {
+      // 初始化全局播放器
+      initGlobalPlayer();
+      
+      // 设置全局播放器状态同步
+      syncWithMainPlayer();
+      
+      // 修改原始loadContent函数，在加载内容后进行同步
+      const originalLoadContent = window.loadContent;
+      if (originalLoadContent) {
+        window.loadContent = function(url) {
+          originalLoadContent(url);
+          // 在内容加载完成后执行同步
+          setTimeout(function() {
+            // 确保全局播放器状态正确
+            if (window.globalIsPlaying) {
+              document.getElementById('global-play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+            }
+            
+            // 同步主播放器状态
+            if (typeof window.syncMainPlayerWithGlobal === 'function') {
+              window.syncMainPlayerWithGlobal();
+            }
+            
+            // 如果当前在音乐播放页面，确保UI状态正确
+            if (window.location.pathname === '/analyze') {
+              // 更新播放信息
+              if (window.globalPlayingSource === 'search' && window.globalCurrentSongIndex >= 0) {
+                const song = window.globalCurrentSongs[window.globalCurrentSongIndex];
+                if (song) {
+                  document.getElementById('playing-title').textContent = song.name;
+                  document.getElementById('playing-artist').textContent = song.artist;
+                  document.getElementById('playing-album').textContent = song.album || '';
+                  if (song.pic) {
+                    let picUrl = song.pic;
+                    if (picUrl.startsWith('/data/')) {
+                      picUrl = `${picUrl}?t=${new Date().getTime()}`;
+                    }
+                    document.getElementById('song-cover').src = picUrl;
+                  }
+                }
+              } else if (window.globalPlayingSource === 'local' && window.globalLocalSongIndex >= 0) {
+                const song = window.localSongs[window.globalLocalSongIndex];
+                if (song) {
+                  document.getElementById('playing-title').textContent = song.name;
+                  document.getElementById('playing-artist').textContent = song.artist;
+                  document.getElementById('playing-album').textContent = song.album || '';
+                  if (song.pic) {
+                    let picUrl = song.pic;
+                    if (picUrl.startsWith('/data/')) {
+                      picUrl = `${picUrl}?t=${new Date().getTime()}`;
+                    }
+                    document.getElementById('song-cover').src = picUrl;
+                  }
+                }
+              }
+              
+              // 更新播放按钮状态
+              const playBtn = document.getElementById('play-btn');
+              if (playBtn) {
+                playBtn.innerHTML = window.globalIsPlaying ? 
+                  '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+              }
+              
+              // 更新自动播放状态
+              const autoPlayBtn = document.getElementById('auto-play-btn');
+              if (autoPlayBtn) {
+                autoPlayBtn.innerHTML = window.globalIsAutoPlay ? 
+                  '<i class="fas fa-sync-alt"></i>' : '<i class="fas fa-times"></i>';
+                autoPlayBtn.title = window.globalIsAutoPlay ? "连续播放开启" : "连续播放关闭";
+              }
+              
+              // 更新提示文本
+              const tip = document.querySelector('.auto-play-tip');
+              if (tip) {
+                tip.textContent = window.globalIsAutoPlay ? 
+                  '已开启连续播放模式，歌曲播放完毕后将自动播放下一首' : 
+                  '已关闭连续播放模式，歌曲播放完毕后将暂停';
+                tip.style.color = window.globalIsAutoPlay ? '#4CAF50' : '#9E9E9E';
+              }
+            }
+          }, 500);
+        };
+      }
+    });
+    
     // 封装加载封面的函数
     function loadBookCovers() {
         const covers = document.querySelectorAll('.book-cover img[data-filename]');
@@ -196,15 +658,63 @@
 
     // 初始化页面内容
     function initializePageContent() {
-        // 如果存在阅读器初始化函数，则调用它
-        if (typeof initializeReader === 'function') {
-            console.log('Initializing reader after content load...');
-            setTimeout(initializeReader, 100);
+        console.log('开始初始化页面内容...');
+        
+        // 检查页面是否已完全加载
+        if (document.readyState !== 'complete') {
+            console.log('页面未完全加载，等待加载完成...');
+            window.addEventListener('load', function() {
+                console.log('页面加载完成，执行初始化...');
+                performPageInitialization();
+            });
+        } else {
+            console.log('页面已加载完成，直接执行初始化...');
+            performPageInitialization();
         }
-        // 如果是书架页面，加载封面
-        if (window.location.pathname.includes('bookshelf')) {
-            loadBookCovers();
-            bindBookEvents();
+    }
+    
+    // 执行实际的页面初始化
+    function performPageInitialization() {
+        try {
+            // 如果存在阅读器初始化函数，则调用它
+            if (typeof initializeReader === 'function') {
+                console.log('初始化阅读器...');
+                setTimeout(initializeReader, 100);
+            }
+            
+            // 如果是书架页面，加载封面
+            if (window.location.pathname.includes('bookshelf')) {
+                console.log('初始化书架页面...');
+                loadBookCovers();
+                bindBookEvents();
+            }
+            
+            // 如果是音乐播放页面，初始化播放器
+            if (window.location.pathname.includes('analyze')) {
+                console.log('初始化音乐播放器...');
+                // 确保DOM完全加载后再初始化
+                if (document.readyState === 'complete') {
+                    if (typeof initializeTabs === 'function') {
+                        setTimeout(initializeTabs, 100);
+                    }
+                    if (typeof initializeMusicPlayer === 'function') {
+                        setTimeout(initializeMusicPlayer, 100);
+                    }
+                } else {
+                    window.addEventListener('load', function() {
+                        if (typeof initializeTabs === 'function') {
+                            setTimeout(initializeTabs, 100);
+                        }
+                        if (typeof initializeMusicPlayer === 'function') {
+                            setTimeout(initializeMusicPlayer, 100);
+                        }
+                    });
+                }
+            }
+            
+            console.log('页面初始化完成');
+        } catch (error) {
+            console.error('页面初始化过程中出错:', error);
         }
     }
 
@@ -297,9 +807,28 @@
             success: function(response) {
                 $('#dynamic-content').html(response);
                 history.pushState(null, '', url);
-                executeScripts(document.getElementById('dynamic-content'));
-                bindNavEvents();
-                initializePageContent();
+                
+                // 等待DOM更新完成
+                setTimeout(function() {
+                    // 执行新加载内容中的脚本
+                    executeScripts(document.getElementById('dynamic-content'));
+                    
+                    // 等待所有图片加载完成
+                    const images = document.getElementById('dynamic-content').getElementsByTagName('img');
+                    const imagePromises = Array.from(images).map(img => {
+                        if (img.complete) return Promise.resolve();
+                        return new Promise(resolve => {
+                            img.onload = resolve;
+                            img.onerror = resolve;
+                        });
+                    });
+                    
+                    // 等待所有资源加载完成后初始化页面
+                    Promise.all(imagePromises).then(() => {
+                        bindNavEvents();
+                        initializePageContent();
+                    });
+                }, 100);
             },
             error: function() {
                 alert('加载内容失败，请重试');
@@ -339,5 +868,120 @@
         initializePageContent();
     });
   </script>
+  
+  <style>
+    /* 全局播放器样式 */
+    .global-player {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      background-color: rgba(255, 255, 255, 0.95);
+      padding: 5px 15px;
+      box-shadow: 0 -2px 10px rgba(0, 0, 0, 0.1);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 40px;
+      border-radius: 20px;
+      margin-bottom: 10px;
+      width: 300px;
+    }
+    
+    .mini-player-container {
+      display: flex;
+      align-items: center;
+      width: 100%;
+      position: relative;
+    }
+    
+    .mini-player-cover {
+      width: 30px;
+      height: 30px;
+      margin-right: 10px;
+      border-radius: 4px;
+      overflow: hidden;
+    }
+    
+    .mini-player-cover img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    
+    .mini-player-info {
+      flex: 1;
+      overflow: hidden;
+      min-width: 0;
+      cursor: pointer;
+      transition: color 0.2s;
+    }
+    
+    .mini-player-info:hover .song-name {
+      color: #4CAF50;
+    }
+    
+    .song-name {
+      font-size: 14px;
+      font-weight: bold;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: color 0.2s;
+    }
+    
+    .artist-name {
+      font-size: 12px;
+      color: #666;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    
+    .mini-player-controls {
+      display: flex;
+      align-items: center;
+      margin: 0 10px;
+    }
+    
+    .mini-player-controls button {
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      margin: 0 3px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      transition: transform 0.2s, background-color 0.2s;
+    }
+    
+    .mini-player-controls button:hover {
+      background-color: #45a049;
+      transform: scale(1.1);
+    }
+    
+    .mini-player-progress {
+      position: absolute;
+      top: -2px;
+      left: 0;
+      right: 0;
+      height: 2px;
+    }
+    
+    #global-auto-play-btn {
+      background-color: #81C784;
+    }
+    
+    /* 调整主内容区域，避免被全局播放器遮挡 */
+    .main-content {
+      padding-bottom: 60px;
+    }
+  </style>
 </body>
 </html>

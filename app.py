@@ -426,19 +426,83 @@ def get_cover(filename):
 @app.route('/recommend', methods=['GET', 'POST'])
 def recommend():
     if request.method == 'POST':
-        text = request.form.get('text')
-        if not text:
-            flash('请输入文本内容！')
-            return redirect(url_for('recommend'))
-        # TODO: 调用 AI 模型处理文本并匹配 BGM
-        recommendation = "【模拟推荐】推荐播放《电影原声示例曲》"
-        return render_template('recommend_result.html', title='BGM推荐结果', result=recommendation)
-    return render_template('recommend.html', title="BGM推荐")
+        try:
+            # 获取文本内容
+            data = request.get_json()
+            book_filename = data.get('book_filename', '')
+            
+            if not book_filename:
+                return jsonify({'error': '请提供书籍文件名'}), 400
+            
+            # 读取reading_contents.json文件
+            reading_contents_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
+            if not os.path.exists(reading_contents_file):
+                return jsonify({'error': '没有找到阅读记录'}), 404
+                
+            try:
+                with open(reading_contents_file, 'r', encoding='utf-8') as f:
+                    reading_data = json.load(f)
+                    
+                # 获取指定书籍的阅读内容
+                book_content = reading_data.get(book_filename, {})
+                if not book_content:
+                    return jsonify({'error': '未找到该书籍的阅读记录'}), 404
+                    
+                # 获取当前章节内容
+                current_chapter = book_content.get('current_chapter', {})
+                chapter_text = current_chapter.get('text', '')
+                
+                if not chapter_text:
+                    return jsonify({'error': '当前章节没有内容'}), 400
+                
+                # 记录实际使用的文本内容
+                app.logger.info(f'使用以下文本进行音乐推荐:\n{chapter_text[:200]}...')  # 只打印前200个字符
+                
+                # 导入AI模块并重新初始化
+                import ai
+                from openai import OpenAI
+                
+                # 重新创建OpenAI客户端
+                ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
+                
+                # 设置用户提示
+                ai.user_prompt = chapter_text
+                
+                # 重新调用AI获取推荐结果
+                ai.response = ai.client.chat.completions.create(
+                    model="deepseek-chat",
+                    messages=[
+                        {"role": "system", "content": ai.system_prompt},
+                        {"role": "user", "content": ai.user_prompt},
+                    ],
+                    stream=False,
+                    response_format={
+                        'type': 'json_object'
+                    }
+                )
+                
+                # 获取结果
+                result = ai.response.choices[0].message.content
+                
+                # 解析JSON结果
+                recommendation = json.loads(result)
+                
+                return jsonify(recommendation)
+                
+            except json.JSONDecodeError:
+                return jsonify({'error': '阅读记录文件格式错误'}), 500
+                
+        except Exception as e:
+            app.logger.error(f'处理推荐请求时出错: {str(e)}')
+            return jsonify({'error': str(e)}), 500
+            
+    return render_template('recommend.html', title='BGM推荐')
 
 
 @app.route('/analyze', methods=['GET', 'POST'])
 def analyze():
-    return render_template('music_player.html', title="音乐播放器")
+    autoplay = request.args.get('autoplay', 'false').lower() == 'true'
+    return render_template('music_player.html', title="音乐播放器", autoplay=autoplay)
 
 
 @app.route('/save_reading_content', methods=['POST'])

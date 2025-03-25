@@ -52,6 +52,14 @@
         background: #555;
         transform: translateY(-2px);
     }
+
+    #recommend-music-btn {
+        background-color: #2196F3;
+    }
+
+    #recommend-music-btn:hover {
+        background-color: #1976D2;
+    }
 </style>
 
 <!-- 返回书架按钮 -->
@@ -63,7 +71,7 @@
 <div class="controls">
     <button onclick="prevPage()">上一页</button>
     <button onclick="nextPage()">下一页</button>
-    <button onclick="toggleNightMode()">夜间模式</button>
+    <button onclick="recommendMusic()" id="recommend-music-btn">推荐音乐</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js"></script>
@@ -632,27 +640,6 @@
         }
     }
 
-    function toggleNightMode() {
-        try {
-            isNightMode = !isNightMode;
-            if (isNightMode) {
-                rendition.themes.register("dark", {
-                    body: {
-                        color: "#ffffff",
-                        background: "#333333"
-                    }
-                });
-                rendition.themes.select("dark");
-            } else {
-                rendition.themes.select("default");
-            }
-            // 保存夜间模式状态
-            saveNightModeState();
-        } catch (error) {
-            console.error('Error toggling night mode:', error);
-        }
-    }
-
     // 添加保存进度函数
     function saveProgressBeforeNavigate() {
         if (rendition) {
@@ -681,5 +668,85 @@
         // 清理实例和事件监听器
         cleanup();
     });
+
+    // 获取当前页面的文本内容
+    async function getCurrentPageText() {
+        if (!rendition) return '';
+        
+        try {
+            const contents = rendition.getContents();
+            if (!contents || contents.length === 0) return '';
+            
+            const content = contents[0];
+            if (!content || !content.content || !content.content.body) return '';
+            
+            // 获取当前页面的所有文本内容
+            return content.content.body.textContent.trim();
+        } catch (error) {
+            console.error('获取当前页面文本失败:', error);
+            return '';
+        }
+    }
+
+    // 推荐音乐函数
+    async function recommendMusic() {
+        console.log("开始推荐音乐, 请稍等10s左右")
+        try {
+            // 获取当前书籍文件名
+            const bookFilename = "{{ book_filename }}";
+            
+            // 调用AI推荐接口
+            const response = await fetch('/recommend', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ book_filename: bookFilename })
+            });
+            
+            if (!response.ok) {
+                throw new Error('推荐请求失败');
+            }
+            
+            const data = await response.json();
+            
+            // 处理推荐结果
+            if (data.music && data.music.length > 0) {
+                // 下载所有推荐的音乐
+                const downloadAllMusic = async () => {
+                    const downloadedSongs = [];
+                    
+                    for (const song of data.music) {
+                        try {
+                            const searchResponse = await fetch(`/api/search_music?name=${encodeURIComponent(song.title)}`);
+                            
+                            if (!searchResponse.ok) {
+                                console.error(`搜索音乐失败: ${song.title}`);
+                                continue;
+                            }
+                            
+                            const searchResult = await searchResponse.json();
+                            
+                            if (Array.isArray(searchResult) && searchResult.length > 0) {
+                                downloadedSongs.push(song.title);
+                            }
+                        } catch (error) {
+                            console.error(`下载音乐失败: ${song.title}`, error);
+                        }
+                    }
+                    
+                    // 如果有成功下载的音乐，跳转到播放页面
+                    if (downloadedSongs.length > 0) {
+                        window.location.href = `/analyze?autoplay=true`;
+                    }
+                };
+                
+                // 开始下载所有音乐
+                await downloadAllMusic();
+            }
+        } catch (error) {
+            console.error('音乐推荐失败:', error);
+        }
+    }
 </script>
 {% endblock %} 
