@@ -679,13 +679,21 @@ def get_reading_context(filename):
             return jsonify({'error': '未找到该书籍的阅读上下文'}), 404
 
 
-def download_music(url, filename):
-    """下载音乐文件到本地"""
+def download_music(url, filename, cover_url=None):
+    """下载音乐文件和封面图片到本地"""
     try:
         # 检查文件是否已存在
         file_path = os.path.join(MUSIC_FOLDER, filename)
         if os.path.exists(file_path):
             app.logger.info(f'音乐文件已存在，直接使用: {file_path}')
+            
+            # 即使音乐文件存在，也尝试下载封面（如果没有的话）
+            if cover_url:
+                cover_filename = os.path.splitext(filename)[0] + '.jpg'  # 使用与音乐相同的文件名，但扩展名为jpg
+                cover_path = os.path.join(MUSIC_FOLDER, cover_filename)
+                if not os.path.exists(cover_path):
+                    download_cover(cover_url, cover_filename)
+                
             return file_path
             
         # 设置请求头，避免一些服务器的限制
@@ -693,21 +701,63 @@ def download_music(url, filename):
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
         
-        # 下载文件
+        # 下载音乐文件
         app.logger.info(f'开始下载音乐文件: {url}')
         response = requests.get(url, stream=True, headers=headers, timeout=30)
         response.raise_for_status()
         
-        # 保存文件
+        # 保存音乐文件
+        with open(file_path, 'wb') as f:
+            for chunk in response.iter_content(chunk_size=8192):
+                if chunk:
+                    f.write(chunk)
+        
+        app.logger.info(f'音乐文件下载完成: {file_path}')
+        
+        # 下载封面图片（如果有URL）
+        if cover_url:
+            cover_filename = os.path.splitext(filename)[0] + '.jpg'  # 使用与音乐相同的文件名，但扩展名为jpg
+            download_cover(cover_url, cover_filename)
+            
+        return file_path
+    except Exception as e:
+        app.logger.error(f'下载音乐文件时出错: {str(e)}')
+        return None
+
+
+def download_cover(url, filename):
+    """下载封面图片到本地"""
+    try:
+        if not url:
+            app.logger.warning(f'未提供封面URL，跳过下载')
+            return None
+            
+        # 检查文件是否已存在
+        file_path = os.path.join(MUSIC_FOLDER, filename)
+        if os.path.exists(file_path):
+            app.logger.info(f'封面图片已存在，直接使用: {file_path}')
+            return file_path
+            
+        # 设置请求头
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        
+        # 下载封面图片
+        app.logger.info(f'开始下载封面图片: {url}')
+        response = requests.get(url, stream=True, headers=headers, timeout=30)
+        response.raise_for_status()
+        
+        # 保存封面图片
         with open(file_path, 'wb') as f:
             for chunk in response.iter_content(chunk_size=8192):
                 if chunk:
                     f.write(chunk)
                     
-        app.logger.info(f'音乐文件下载完成: {file_path}')
+        app.logger.info(f'封面图片下载完成: {file_path}')
         return file_path
     except Exception as e:
-        app.logger.error(f'下载音乐文件时出错: {str(e)}')
+        app.logger.error(f'下载封面图片时出错: {str(e)}')
         return None
 
 
@@ -746,12 +796,22 @@ def search_music():
                 filename = "".join(c for c in filename if c.isalnum() or c in (' ', '-', '_', '.'))
                 filename = filename.replace(' ', '_')  # 空格替换为下划线
                 
-                # 下载音乐文件
+                # 获取封面URL
+                cover_url = data.get('cover', '')
+                
+                # 下载音乐文件和封面
                 app.logger.info(f'准备下载音乐文件: {data["url"]}')
-                file_path = download_music(data["url"], filename)
+                file_path = download_music(data["url"], filename, cover_url)
                 
                 if file_path:
                     app.logger.info(f'音乐文件下载成功: {file_path}')
+                    
+                    # 构建封面文件路径（如果有的话）
+                    cover_path = ''
+                    if cover_url:
+                        cover_filename = os.path.splitext(filename)[0] + '.jpg'
+                        cover_path = f'/data/music/{cover_filename}'
+                    
                     # 返回本地文件路径
                     result = [{
                         'id': filename,
@@ -759,7 +819,7 @@ def search_music():
                         'artist': data.get('singer', '未知歌手'),
                         'album': data.get('quality', ''),
                         'url': f'/data/music/{filename}',
-                        'pic': data.get('cover', ''),
+                        'pic': cover_path or data.get('cover', ''),  # 优先使用本地封面路径
                         'type': 'local'
                     }]
                     app.logger.info(f'返回搜索结果: {result}')
@@ -810,13 +870,18 @@ def get_local_music():
                 song_name = name_parts[0] if len(name_parts) > 0 else filename
                 artist = name_parts[1] if len(name_parts) > 1 else "未知歌手"
                 
+                # 检查是否存在同名的封面图片
+                cover_filename = os.path.splitext(filename)[0] + '.jpg'
+                cover_path = os.path.join(MUSIC_FOLDER, cover_filename)
+                pic_url = f'/data/music/{cover_filename}' if os.path.exists(cover_path) else ""
+                
                 music_files.append({
                     'id': filename,
                     'name': song_name,
                     'artist': artist,
                     'album': "本地音乐",
                     'url': f'/data/music/{filename}',
-                    'pic': "",  # 本地音乐默认无封面
+                    'pic': pic_url,  # 使用本地封面路径
                     'size': file_stat.st_size,
                     'modified': file_stat.st_mtime,
                     'type': 'local'
