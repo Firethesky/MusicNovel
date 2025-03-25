@@ -4,6 +4,8 @@ import json
 import os
 import threading
 from threading import Lock
+import requests
+from urllib.parse import quote
 
 import ebooklib
 from bs4 import BeautifulSoup
@@ -22,6 +24,11 @@ DATA_FOLDER = 'data'
 if not os.path.exists(DATA_FOLDER):
     os.makedirs(DATA_FOLDER)
 
+# 音乐文件存储目录
+MUSIC_FOLDER = os.path.join(DATA_FOLDER, 'music')
+if not os.path.exists(MUSIC_FOLDER):
+    os.makedirs(MUSIC_FOLDER)
+
 # 存储用户阅读内容的变量和互斥锁，防止并发问题
 reading_contents = {}
 reading_contents_lock = Lock()
@@ -33,11 +40,15 @@ def load_reading_contents():
     """从文件加载保存的阅读内容"""
     global reading_contents
     data_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
+    context_file = os.path.join(DATA_FOLDER, 'reading_context.json')
+
     try:
+        # 首先加载主要元数据和章节内容
         if os.path.exists(data_file):
             with open(data_file, 'r', encoding='utf-8') as f:
                 # 加载元数据和部分文本内容
                 loaded_data = json.load(f)
+
                 # 格式化为应用需要的格式
                 with reading_contents_lock:
                     for book_filename, content in loaded_data.items():
@@ -53,6 +64,20 @@ def load_reading_contents():
                         reading_contents[book_filename] = content
 
                 app.logger.info(f'已加载 {len(loaded_data)} 条阅读记录，包含部分文本内容')
+
+        # 然后尝试加载精确上下文数据
+        loaded_contexts = {}
+        if os.path.exists(context_file):
+            with open(context_file, 'r', encoding='utf-8') as f:
+                loaded_contexts = json.load(f)
+                app.logger.info(f'已加载 {len(loaded_contexts)} 条阅读上下文数据')
+
+            # 将上下文数据合并到主数据中
+            with reading_contents_lock:
+                for book_filename, context in loaded_contexts.items():
+                    if book_filename in reading_contents:
+                        reading_contents[book_filename]['reading_context'] = context
+
     except Exception as e:
         app.logger.error(f'加载阅读内容数据时出错: {str(e)}')
 
@@ -61,54 +86,125 @@ def save_reading_contents():
     """将阅读内容保存到文件"""
     data_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
     try:
-        # 创建一个只包含元数据和有限内容的副本
+        # 创建一个副本，包含元数据、部分文本内容和精确位置数据
         metadata_copy = {}
+        context_snapshot = {}  # 保存阅读位置前后文本的快照
+
         with reading_contents_lock:
             for book_filename, content in reading_contents.items():
                 # 深拷贝，不影响原数据
                 book_data = json.loads(json.dumps(content))
 
-                # 对于当前章节，保留有限的文本内容（当前位置及后面的1000字）
+                # 对于当前章节，保存两部分内容：
+                # 1. 整个章节的前1000字用于兼容现有功能
+                # 2. 当前阅读位置前500字和后500字，作为精确位置的上下文
                 if 'current_chapter' in book_data and 'text' in book_data['current_chapter']:
                     full_text = book_data['current_chapter']['text']
 
-                    # 尝试使用更精确的文本位置
-                    text_position = book_data.get('text_position', 0)
+                    # 创建一个新的结构保存当前位置上下文
+                    reading_context = {
+                        'before': '',
+                        'after': '',
+                        'position': 0,
+                        'is_precise': False
+                    }
 
-                    # 如果有精确位置，使用它；否则使用百分比估算
-                    if text_position > 0 and full_text:
-                        # 确保位置不超出范围
-                        current_pos = min(text_position, len(full_text) - 1) if len(full_text) > 0 else 0
-                        # 保留当前位置及后面的1000字
-                        book_data['current_chapter']['text'] = full_text[current_pos:current_pos + 1000]
-                    else:
-                        # 使用百分比估算位置
-                        percentage = book_data.get('percentage', 0)
-                        if percentage > 0 and full_text:
-                            # 根据百分比计算当前位置
-                            current_pos = min(int(len(full_text) * percentage), len(full_text) - 1) if len(
-                                full_text) > 0 else 0
-                            # 保留当前位置及后面的1000字
-                            book_data['current_chapter']['text'] = full_text[current_pos:current_pos + 1000]
+                    # 首先，保留章节开始的1000字（兼容现有功能）
+                    if full_text:
+                        # 保存章节的前1000字
+                        original_sample = full_text[:2000] if len(full_text) > 2000 else full_text
+
+                        # 再尝试获取精确位置的前后文本
+                        text_position = book_data.get('text_position', 0)
+                        has_precise_position = book_data.get('has_precise_position', False)
+
+                        if has_precise_position and text_position > 0 and len(full_text) > 0:
+                            # 确保位置不超出范围
+                            text_position = min(text_position, len(full_text) - 1)
+
+                            # 计算前500字的起始位置
+                            before_start = max(0, text_position - 500)
+                            before_text = full_text[before_start:text_position]
+
+                            # 计算后500字的结束位置
+                            after_end = min(len(full_text), text_position + 500)
+                            after_text = full_text[text_position:after_end]
+
+                            # 保存上下文
+                            reading_context = {
+                                'before': before_text,
+                                'after': after_text,
+                                'position': text_position,
+                                'is_precise': True,
+                                'visible_text': book_data.get('visible_text', '')
+                            }
+
+                            # 保存到上下文快照中
+                            context_snapshot[book_filename] = reading_context
+
+                            # 将当前章节内容替换为原始样本（前1000字）
+                            book_data['current_chapter']['text'] = original_sample
                         else:
-                            # 如果没有位置信息，保留前1000字
-                            book_data['current_chapter']['text'] = full_text[:1000] if full_text else ''
+                            # 没有精确位置，尝试使用百分比
+                            percentage = book_data.get('percentage', 0)
+                            if percentage > 0 and full_text:
+                                # 根据百分比计算当前位置
+                                position = min(int(len(full_text) * percentage), len(full_text) - 1)
 
-                # 对于前一章节，只保留标题
+                                # 计算前后500字
+                                before_start = max(0, position - 500)
+                                before_text = full_text[before_start:position]
+
+                                after_end = min(len(full_text), position + 500)
+                                after_text = full_text[position:after_end]
+
+                                # 保存上下文
+                                reading_context = {
+                                    'before': before_text,
+                                    'after': after_text,
+                                    'position': position,
+                                    'is_precise': False
+                                }
+
+                                # 保存到上下文快照中
+                                context_snapshot[book_filename] = reading_context
+
+                                # 将当前章节内容替换为原始样本（前1000字）
+                                book_data['current_chapter']['text'] = original_sample
+                            else:
+                                # 没有位置信息，直接使用原始样本
+                                book_data['current_chapter']['text'] = original_sample
+
+                                # 保存空上下文
+                                context_snapshot[book_filename] = {
+                                    'before': '',
+                                    'after': original_sample[:500],
+                                    'position': 0,
+                                    'is_precise': False
+                                }
+                    else:
+                        # 文本为空，保存空上下文
+                        context_snapshot[book_filename] = reading_context
+
+                # 对于前一章节和后一章节，只保留标题
                 if 'prev_chapter' in book_data and 'text' in book_data['prev_chapter']:
                     book_data['prev_chapter']['text'] = ''
 
-                # 对于后一章节，只保留标题
                 if 'next_chapter' in book_data and 'text' in book_data['next_chapter']:
                     book_data['next_chapter']['text'] = ''
 
                 metadata_copy[book_filename] = book_data
 
-        # 写入文件
+        # 写入主要元数据文件
         with open(data_file, 'w', encoding='utf-8') as f:
             json.dump(metadata_copy, f, ensure_ascii=False, indent=2)
 
-        app.logger.info(f'已保存 {len(metadata_copy)} 条阅读记录，包含部分文本内容')
+        # 写入精确位置上下文文件
+        context_file = os.path.join(DATA_FOLDER, 'reading_context.json')
+        with open(context_file, 'w', encoding='utf-8') as f:
+            json.dump(context_snapshot, f, ensure_ascii=False, indent=2)
+
+        app.logger.info(f'已保存 {len(metadata_copy)} 条阅读记录，包含完整内容和精确上下文')
     except Exception as e:
         app.logger.error(f'保存阅读内容数据时出错: {str(e)}')
 
@@ -160,7 +256,7 @@ def save_on_exit():
     save_reading_contents()
 
 
-# 注册应用上下文关闭时的操作
+# 注册应用上下文结束时的操作
 @app.teardown_appcontext
 def teardown_db(exception=None):
     """应用上下文结束时执行的操作"""
@@ -342,22 +438,7 @@ def recommend():
 
 @app.route('/analyze', methods=['GET', 'POST'])
 def analyze():
-    if request.method == 'POST':
-        if 'music_file' not in request.files:
-            flash('未找到上传的文件！')
-            return redirect(url_for('analyze'))
-        file = request.files['music_file']
-        if file.filename == '':
-            flash('请选择一个音乐文件！')
-            return redirect(url_for('analyze'))
-        if file:
-            filename = file.filename
-            filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
-            file.save(filepath)
-            # TODO: 调用 OpenSMILE 或其他工具进行音乐情感分析
-            analysis_result = "【模拟分析】该音乐情感偏向温暖与激昂。"
-            return render_template('analyze_result.html', title='音乐情感分析结果', result=analysis_result)
-    return render_template('analyze.html', title="音乐情感分析")
+    return render_template('music_player.html', title="音乐播放器")
 
 
 @app.route('/save_reading_content', methods=['POST'])
@@ -375,6 +456,8 @@ def save_reading_content():
         percentage = data.get('percentage', 0)
         text_position = data.get('text_position', 0)
         text_content_size = data.get('text_content_size', 0)
+        visible_text = data.get('visible_text', '')
+        visible_range = data.get('visible_range', {})
 
         if not book_filename or not cfi or not chapter_href:
             return jsonify({'error': '缺少必要参数'}), 400
@@ -389,9 +472,6 @@ def save_reading_content():
 
         # 安全地更新阅读内容存储
         with reading_contents_lock:
-            # 检查是否已有该书的记录
-            existing_record = reading_contents.get(book_filename, {})
-
             # 更新记录
             reading_contents[book_filename] = {
                 'timestamp': os.path.getmtime(book_path),
@@ -405,18 +485,24 @@ def save_reading_content():
                 'chapter_id': chapter_id,
                 'content_length': len(content_data['current'].get('text', '')),
                 'text_position': text_position,
-                'text_content_size': text_content_size
+                'text_content_size': text_content_size,
+                'visible_text': visible_text,
+                'visible_range': visible_range,
+                # 添加一个标记，表示这是精确位置
+                'has_precise_position': bool(visible_text) and text_position > 0
             }
 
             # 记录日志
             chapter_title = data.get('chapter_title', '')
+            position_info = f"精确位置: {text_position}" if visible_text else f"估算位置: {text_position}"
             app.logger.info(
-                f'已保存用户阅读内容: {book_filename}, 章节: {chapter_title}, 进度: {percentage:.2%}, 文本位置: {text_position}/{text_content_size}')
+                f'已保存用户阅读内容: {book_filename}, 章节: {chapter_title}, 进度: {percentage:.2%}, {position_info}')
 
         return jsonify({
             'success': True,
             'message': '阅读内容已保存',
-            'content_size': len(content_data['current'].get('text', ''))
+            'content_size': len(content_data['current'].get('text', '')),
+            'precise_position': bool(visible_text) and text_position > 0
         })
 
     except Exception as e:
@@ -468,7 +554,7 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
         if current_item:
             current_content = current_item.get_content().decode('utf-8')
             soup = BeautifulSoup(current_content, 'html.parser')
-            result['current']['text'] = soup.get_text(separator=' ', strip=True)
+            result['current']['text'] = soup.get_text(strip=True)
             # 尝试获取章节标题
             title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
             if title_tag:
@@ -481,7 +567,7 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
             if prev_item:
                 prev_content = prev_item.get_content().decode('utf-8')
                 soup = BeautifulSoup(prev_content, 'html.parser')
-                result['prev']['text'] = soup.get_text(separator=' ', strip=True)
+                result['prev']['text'] = soup.get_text(strip=True)
                 title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
                 if title_tag:
                     result['prev']['title'] = title_tag.get_text(strip=True)
@@ -493,7 +579,7 @@ def extract_chapter_contents(book_path, chapter_href, chapter_id):
             if next_item:
                 next_content = next_item.get_content().decode('utf-8')
                 soup = BeautifulSoup(next_content, 'html.parser')
-                result['next']['text'] = soup.get_text(separator=' ', strip=True)
+                result['next']['text'] = soup.get_text(strip=True)
                 title_tag = soup.find(['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'title'])
                 if title_tag:
                     result['next']['title'] = title_tag.get_text(strip=True)
@@ -529,6 +615,220 @@ def get_reading_content(filename):
             })
         else:
             return jsonify({'error': '未找到该书籍的阅读内容'}), 404
+
+
+# 添加API端点用于获取精确阅读上下文
+@app.route('/api/reading_context/<filename>', methods=['GET'])
+def get_reading_context(filename):
+    """获取指定书籍的精确阅读上下文"""
+    with reading_contents_lock:
+        if filename in reading_contents and 'reading_context' in reading_contents[filename]:
+            context = reading_contents[filename]['reading_context']
+            chapter_title = reading_contents[filename].get('chapter_title', '')
+
+            # 计算上下文信息
+            before_length = len(context.get('before', ''))
+            after_length = len(context.get('after', ''))
+            position = context.get('position', 0)
+            is_precise = context.get('is_precise', False)
+
+            return jsonify({
+                'book_filename': filename,
+                'chapter_title': chapter_title,
+                'before_text_summary': context.get('before', '')[:100] + "..." if before_length > 100 else context.get(
+                    'before', ''),
+                'after_text_summary': context.get('after', '')[:100] + "..." if after_length > 100 else context.get(
+                    'after', ''),
+                'before_length': before_length,
+                'after_length': after_length,
+                'position': position,
+                'is_precise': is_precise,
+                'visible_text': context.get('visible_text', '')[:100] if context.get('visible_text') else ''
+            })
+        else:
+            # 尝试加载context文件中的数据
+            context_file = os.path.join(DATA_FOLDER, 'reading_context.json')
+            if os.path.exists(context_file):
+                try:
+                    with open(context_file, 'r', encoding='utf-8') as f:
+                        contexts = json.load(f)
+                        if filename in contexts:
+                            context = contexts[filename]
+                            # 计算上下文信息
+                            before_length = len(context.get('before', ''))
+                            after_length = len(context.get('after', ''))
+
+                            return jsonify({
+                                'book_filename': filename,
+                                'before_text_summary': context.get('before', '')[
+                                                       :100] + "..." if before_length > 100 else context.get('before',
+                                                                                                             ''),
+                                'after_text_summary': context.get('after', '')[
+                                                      :100] + "..." if after_length > 100 else context.get('after', ''),
+                                'before_length': before_length,
+                                'after_length': after_length,
+                                'position': context.get('position', 0),
+                                'is_precise': context.get('is_precise', False),
+                                'visible_text': context.get('visible_text', '')[:100] if context.get(
+                                    'visible_text') else '',
+                                'from_file': True
+                            })
+                except Exception as e:
+                    app.logger.error(f'从文件加载上下文时出错: {str(e)}')
+
+            return jsonify({'error': '未找到该书籍的阅读上下文'}), 404
+
+
+def download_music(url, filename):
+    """下载音乐文件到本地"""
+    try:
+        # 检查文件是否已存在
+        file_path = os.path.join(MUSIC_FOLDER, filename)
+        if os.path.exists(file_path):
+            app.logger.info(f'音乐文件已存在，直接使用: {file_path}')
+            return file_path
+            
+        # 设置请求头，避免一些服务器的限制
+        headers = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
+        }
+        
+        # 下载文件
+        app.logger.info(f'开始下载音乐文件: {url}')
+        response = requests.get(url, stream=True, headers=headers, timeout=30)
+        response.raise_for_status()
+        
+        # 保存文件
+        with open(file_path, 'wb') as f:
+            for chunk in response.iter_content(chunk_size=8192):
+                if chunk:
+                    f.write(chunk)
+                    
+        app.logger.info(f'音乐文件下载完成: {file_path}')
+        return file_path
+    except Exception as e:
+        app.logger.error(f'下载音乐文件时出错: {str(e)}')
+        return None
+
+
+@app.route('/api/search_music')
+def search_music():
+    """搜索音乐API"""
+    try:
+        name = request.args.get('name', '')
+        if not name:
+            app.logger.error('未提供搜索关键词')
+            return jsonify({'error': '请输入歌曲名称'}), 400
+            
+        # 记录请求信息
+        app.logger.info(f'收到音乐搜索请求: {name}')
+            
+        # 调用新的API
+        api_url = f'https://wmkxz.cn/api/qqyy?msg={quote(name)}&n=1&apikey=abe6e9be099f3f04ff590ab3a917c111'
+        app.logger.info(f'调用音乐搜索API: {api_url}')
+        
+        try:
+            response = requests.get(api_url, timeout=10)
+            response.raise_for_status()  # 确保响应状态码为200
+            data = response.json()
+            app.logger.info(f'API返回数据: {data}')
+        except requests.exceptions.RequestException as e:
+            app.logger.error(f'请求外部API失败: {str(e)}')
+            return jsonify({'error': '无法连接到音乐服务，请稍后再试'}), 503
+        except ValueError as e:
+            app.logger.error(f'解析API响应JSON失败: {str(e)}')
+            return jsonify({'error': '服务返回的数据格式有误'}), 500
+        
+        if data.get('code') == 200 and data.get('url'):
+            try:
+                # 生成文件名 (使用安全的文件名)
+                filename = f"{data.get('name', '未知歌曲')}_{data.get('singer', '未知歌手')}.mp3"
+                filename = "".join(c for c in filename if c.isalnum() or c in (' ', '-', '_', '.'))
+                filename = filename.replace(' ', '_')  # 空格替换为下划线
+                
+                # 下载音乐文件
+                app.logger.info(f'准备下载音乐文件: {data["url"]}')
+                file_path = download_music(data["url"], filename)
+                
+                if file_path:
+                    app.logger.info(f'音乐文件下载成功: {file_path}')
+                    # 返回本地文件路径
+                    result = [{
+                        'id': filename,
+                        'name': data.get('name', '未知歌曲'),
+                        'artist': data.get('singer', '未知歌手'),
+                        'album': data.get('quality', ''),
+                        'url': f'/data/music/{filename}',
+                        'pic': data.get('cover', ''),
+                        'type': 'local'
+                    }]
+                    app.logger.info(f'返回搜索结果: {result}')
+                    return jsonify(result)
+                else:
+                    app.logger.error('音乐文件下载失败')
+                    return jsonify({'error': '下载音乐文件失败'}), 500
+            except Exception as e:
+                app.logger.error(f'处理音乐数据时出错: {str(e)}')
+                return jsonify({'error': '处理音乐数据时出错'}), 500
+        else:
+            # 修复类型检查问题
+            if isinstance(data, dict):
+                error_msg = data.get('msg', '未找到相关音乐')
+            else:
+                error_msg = '搜索失败，API返回无效响应'
+                
+            app.logger.error(f'API返回错误: {data}')
+            return jsonify({'error': error_msg}), 404
+            
+    except Exception as e:
+        app.logger.error(f'搜索音乐时出错: {str(e)}')
+        return jsonify({'error': '服务器内部错误'}), 500
+
+
+@app.route('/data/music/<filename>')
+def serve_music(filename):
+    """提供本地音乐文件访问"""
+    try:
+        return send_from_directory(MUSIC_FOLDER, filename)
+    except Exception as e:
+        app.logger.error(f'访问音乐文件时出错: {str(e)}')
+        return jsonify({'error': '文件不存在'}), 404
+
+
+@app.route('/api/local_music')
+def get_local_music():
+    """获取音乐文件夹下的所有音乐文件"""
+    try:
+        music_files = []
+        for filename in os.listdir(MUSIC_FOLDER):
+            if filename.lower().endswith(('.mp3', '.wav', '.ogg', '.m4a')):
+                file_path = os.path.join(MUSIC_FOLDER, filename)
+                file_stat = os.stat(file_path)
+                
+                # 尝试从文件名解析歌曲信息
+                name_parts = os.path.splitext(filename)[0].split('_')
+                song_name = name_parts[0] if len(name_parts) > 0 else filename
+                artist = name_parts[1] if len(name_parts) > 1 else "未知歌手"
+                
+                music_files.append({
+                    'id': filename,
+                    'name': song_name,
+                    'artist': artist,
+                    'album': "本地音乐",
+                    'url': f'/data/music/{filename}',
+                    'pic': "",  # 本地音乐默认无封面
+                    'size': file_stat.st_size,
+                    'modified': file_stat.st_mtime,
+                    'type': 'local'
+                })
+        
+        # 按修改时间排序，最新的在前面
+        music_files.sort(key=lambda x: x['modified'], reverse=True)
+        
+        return jsonify(music_files)
+    except Exception as e:
+        app.logger.error(f'获取本地音乐列表时出错: {str(e)}')
+        return jsonify({'error': '获取本地音乐列表失败'}), 500
 
 
 if __name__ == '__main__':

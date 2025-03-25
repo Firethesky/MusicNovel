@@ -183,27 +183,74 @@
             // 获取更详细的位置信息
             let textPosition = 0;
             let textContentSize = 0;
+            let visibleText = '';  // 当前可见文本
+            let visibleRange = {}; // 可见范围信息
             
             // 尝试获取更精确的文本位置信息
             try {
                 // 获取当前视图中可见内容的信息
                 const visibleContents = rendition.getContents();
                 if (visibleContents && visibleContents.length > 0) {
-                    const viewportRect = visibleContents[0].viewport();
-                    const range = document.createRange();
                     const content = visibleContents[0].content;
                     
-                    // 计算文档总长度
-                    const bodyContent = content.body.textContent;
-                    textContentSize = bodyContent ? bodyContent.length : 0;
-                    
-                    // 计算可见内容前文本的大致长度
-                    if (percentageRead > 0 && textContentSize > 0) {
-                        textPosition = Math.floor(percentageRead * textContentSize);
+                    if (content && content.body) {
+                        // 计算文档总长度
+                        const bodyContent = content.body.textContent;
+                        textContentSize = bodyContent ? bodyContent.length : 0;
+                        
+                        // 计算可见内容及其位置
+                        const window = visibleContents[0].window;
+                        const viewport = visibleContents[0].viewport();
+                        
+                        // 尝试获取当前可见文本和范围
+                        if (window && window.getSelection) {
+                            // 获取可见范围中的元素
+                            const visibleElements = [];
+                            const allParas = Array.from(content.querySelectorAll('p, div, span, h1, h2, h3, h4, h5, h6'));
+                            
+                            for (const element of allParas) {
+                                const rect = element.getBoundingClientRect();
+                                if (rect.top >= 0 && rect.bottom <= viewport.height && element.textContent.trim()) {
+                                    visibleElements.push(element);
+                                }
+                            }
+                            
+                            // 组合可见文本
+                            visibleText = visibleElements.map(el => el.textContent.trim()).join(' ');
+                            
+                            // 找出可见文本在整体文本中的位置
+                            if (visibleText && bodyContent) {
+                                // 尝试找到可见文本的第一段在整体文本中的位置
+                                const firstVisiblePara = visibleElements.length > 0 ? visibleElements[0].textContent.trim() : '';
+                                const startPos = bodyContent.indexOf(firstVisiblePara);
+                                
+                                if (startPos >= 0) {
+                                    textPosition = startPos;
+                                } else {
+                                    // 如果无法精确匹配，使用百分比估算
+                                    textPosition = Math.floor(percentageRead * textContentSize);
+                                }
+                                
+                                visibleRange = {
+                                    start: textPosition,
+                                    end: textPosition + visibleText.length,
+                                    visible_text_length: visibleText.length
+                                };
+                            }
+                        }
+                        
+                        // 如果无法获取可见文本，回退到使用百分比估算
+                        if (!visibleText && percentageRead > 0 && textContentSize > 0) {
+                            textPosition = Math.floor(percentageRead * textContentSize);
+                        }
                     }
                 }
             } catch (e) {
                 console.warn('获取精确位置信息失败:', e);
+                // 回退到使用百分比估算
+                if (percentageRead > 0 && textContentSize > 0) {
+                    textPosition = Math.floor(percentageRead * textContentSize);
+                }
             }
             
             // 发送到服务器
@@ -220,7 +267,9 @@
                     chapter_id: currentChapterId,
                     percentage: percentageRead,
                     text_position: textPosition,
-                    text_content_size: textContentSize
+                    text_content_size: textContentSize,
+                    visible_text: visibleText.substring(0, 100), // 只发送可见文本的前100个字符作为参考
+                    visible_range: visibleRange
                 })
             })
             .then(response => {
