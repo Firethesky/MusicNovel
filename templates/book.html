@@ -73,6 +73,28 @@
         background-color: #1976D2;
     }
     
+    #recommend-music-btn:disabled {
+        background-color: #b0bec5;
+        cursor: not-allowed;
+        opacity: 0.7;
+    }
+    
+    .loading-spinner {
+        display: inline-block;
+        width: 16px;
+        height: 16px;
+        border: 2px solid rgba(255,255,255,0.3);
+        border-radius: 50%;
+        border-top-color: #fff;
+        animation: spin 1s ease-in-out infinite;
+        margin-right: 5px;
+        vertical-align: middle;
+    }
+    
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+    
     /* 模态对话框样式 */
     .modal {
         display: none;
@@ -776,6 +798,15 @@
         try {
             // 获取当前书籍文件名
             console.log("开始推荐音乐, 请稍等10s左右");
+            
+            // 获取并禁用推荐按钮
+            const recommendBtn = document.getElementById('recommend-music-btn');
+            recommendBtn.disabled = true;
+            
+            // 保存原始按钮文本并添加加载动画
+            const originalBtnText = recommendBtn.textContent;
+            recommendBtn.innerHTML = '<span class="loading-spinner"></span>推荐中...';
+            
             const bookFilename = "{{ book_filename }}";
             
             // 获取推荐模式
@@ -792,12 +823,18 @@
                 const closeBtn = modal.querySelector('.close');
                 closeBtn.onclick = function() {
                     modal.style.display = 'none';
+                    // 恢复按钮状态
+                    recommendBtn.disabled = false;
+                    recommendBtn.innerHTML = originalBtnText;
                 };
                 
                 // 点击模态框外部关闭
                 window.onclick = function(event) {
                     if (event.target == modal) {
                         modal.style.display = 'none';
+                        // 恢复按钮状态
+                        recommendBtn.disabled = false;
+                        recommendBtn.innerHTML = originalBtnText;
                     }
                 };
                 
@@ -944,6 +981,10 @@
                                         mode: 'playlist'
                                     });
                                     
+                                    // 恢复按钮状态
+                                    recommendBtn.disabled = false;
+                                    recommendBtn.innerHTML = originalBtnText;
+                                    
                                     window.location.href = `/analyze?${params.toString()}`;
                                 } else {
                                     console.log(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
@@ -956,6 +997,10 @@
                                         error: '全部下载失败'
                                     });
                                     
+                                    // 恢复按钮状态
+                                    recommendBtn.disabled = false;
+                                    recommendBtn.innerHTML = originalBtnText;
+                                    
                                     window.location.href = `/analyze?${params.toString()}`;
                                 }
                             };
@@ -964,10 +1009,16 @@
                             await downloadAllMusic();
                         } else {
                             alert('未找到合适的推荐音乐');
+                            // 恢复按钮状态
+                            recommendBtn.disabled = false;
+                            recommendBtn.innerHTML = originalBtnText;
                         }
                     } catch (error) {
                         console.error('歌单推荐失败:', error);
                         alert('歌单推荐失败，请稍后再试');
+                        // 恢复按钮状态
+                        recommendBtn.disabled = false;
+                        recommendBtn.innerHTML = originalBtnText;
                     }
                 };
                 
@@ -1053,10 +1104,17 @@
                             mode: 'local'
                         });
                         
+                        // 恢复按钮状态
+                        recommendBtn.disabled = false;
+                        recommendBtn.innerHTML = originalBtnText;
+                        
                         // 直接跳转到播放页面，因为这些音乐已经在本地
                         window.location.href = `/analyze?${params.toString()}`;
                     } else {
                         alert('未找到匹配的本地音乐');
+                        // 恢复按钮状态
+                        recommendBtn.disabled = false;
+                        recommendBtn.innerHTML = originalBtnText;
                     }
                 } else {
                     // 自由推荐模式：需要先下载音乐
@@ -1167,6 +1225,10 @@
                                 mode: 'free'
                             });
                             
+                            // 恢复按钮状态
+                            recommendBtn.disabled = false;
+                            recommendBtn.innerHTML = originalBtnText;
+                            
                             window.location.href = `/analyze?${params.toString()}`;
                         } else {
                             console.log(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
@@ -1180,6 +1242,10 @@
                                 error: '全部下载失败'
                             });
                             
+                            // 恢复按钮状态
+                            recommendBtn.disabled = false;
+                            recommendBtn.innerHTML = originalBtnText;
+                            
                             window.location.href = `/analyze?${params.toString()}`;
                         }
                     };
@@ -1189,10 +1255,20 @@
                 }
             } else {
                 alert('未找到合适的推荐音乐');
+                // 恢复按钮状态
+                recommendBtn.disabled = false;
+                recommendBtn.innerHTML = originalBtnText;
             }
         } catch (error) {
             console.error('音乐推荐失败:', error);
             alert('音乐推荐失败，请稍后再试');
+            
+            // 恢复按钮状态
+            const recommendBtn = document.getElementById('recommend-music-btn');
+            if (recommendBtn) {
+                recommendBtn.disabled = false;
+                recommendBtn.innerHTML = '推荐音乐';
+            }
         }
     }
 </script>
