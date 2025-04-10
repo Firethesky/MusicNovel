@@ -553,6 +553,7 @@ def recommend():
             # 获取文本内容
             data = request.get_json()
             book_filename = data.get('book_filename', '')
+            recommendation_mode = data.get('recommendation_mode', 'free')  # 默认为自由推荐模式
 
             if not book_filename:
                 return jsonify({'error': '请提供书籍文件名'}), 400
@@ -581,38 +582,136 @@ def recommend():
                 # 记录实际使用的文本内容
                 app.logger.info(f'使用以下文本进行音乐推荐:\n{chapter_text[:200]}...')  # 只打印前200个字符
 
-                # 导入AI模块并重新初始化
-                import ai
-                from openai import OpenAI
+                if recommendation_mode == 'local':
+                    # 本地推荐模式：从本地音乐库中推荐
+                    app.logger.info('使用本地推荐模式')
+                    
+                    # 获取本地音乐列表
+                    try:
+                        music_files = []
+                        for filename in os.listdir(MUSIC_FOLDER):
+                            if filename.lower().endswith(('.mp3', '.wav', '.ogg', '.m4a')):
+                                # 尝试从文件名解析歌曲信息
+                                name_parts = os.path.splitext(filename)[0].split('_')
+                                song_name = name_parts[0] if len(name_parts) > 0 else filename
+                                artist = name_parts[1] if len(name_parts) > 1 else "未知歌手"
+                                
+                                music_files.append({
+                                    'title': song_name,
+                                    'artist': artist,
+                                    'filename': filename
+                                })
+                        
+                        if not music_files:
+                            return jsonify({'error': '本地没有音乐文件'}), 404
+                            
+                        # 导入AI模块并重新初始化
+                        import ai
+                        from openai import OpenAI
+                        
+                        # 重新创建OpenAI客户端
+                        ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
+                        
+                        # 构建包含本地音乐列表的提示
+                        music_list_text = "\n".join([f"{i+1}. {m['title']} - {m['artist']}" for i, m in enumerate(music_files)])
+                        local_system_prompt = ai.system_prompt + f"\n\n仅从以下歌曲中进行推荐：\n{music_list_text}"
+                        
+                        # 调用AI获取推荐结果
+                        ai.response = ai.client.chat.completions.create(
+                            model="deepseek-chat",
+                            messages=[
+                                {"role": "system", "content": local_system_prompt},
+                                {"role": "user", "content": chapter_text},
+                            ],
+                            stream=False,
+                            response_format={
+                                'type': 'json_object'
+                            }
+                        )
+                        
+                        # 获取结果
+                        result = ai.response.choices[0].message.content
+                        
+                        # 解析JSON结果
+                        recommendation = json.loads(result)
+                        
+                        # 确保推荐的音乐在本地存在
+                        if 'music' in recommendation:
+                            # 创建一个本地音乐标题到文件名的映射
+                            music_map = {m['title'].lower(): m['filename'] for m in music_files}
+                            
+                            # 过滤和转换推荐结果
+                            local_music = []
+                            for song in recommendation['music']:
+                                title = song.get('title', '').lower()
+                                
+                                # 尝试精确匹配
+                                if title in music_map:
+                                    filename = music_map[title]
+                                    local_music.append({
+                                        'title': song.get('title'),
+                                        'mood': song.get('mood', ''),
+                                        'reason': song.get('reason', ''),
+                                        'local_filename': filename
+                                    })
+                                else:
+                                    # 尝试部分匹配
+                                    for local_title, local_filename in music_map.items():
+                                        if title in local_title or local_title in title:
+                                            local_music.append({
+                                                'title': song.get('title'),
+                                                'mood': song.get('mood', ''),
+                                                'reason': song.get('reason', ''),
+                                                'local_filename': local_filename
+                                            })
+                                            break
+                            
+                            recommendation['music'] = local_music
+                        
+                        with open("./data/recommendation.json", 'w') as file:
+                            json.dump(recommendation, file)
+                        
+                        return jsonify(recommendation)
+                        
+                    except Exception as e:
+                        app.logger.error(f'本地推荐模式出错: {str(e)}')
+                        return jsonify({'error': f'本地推荐失败: {str(e)}'}), 500
+                else:
+                    # 自由推荐模式：使用原有逻辑
+                    app.logger.info('使用自由推荐模式')
+                    
+                    # 导入AI模块并重新初始化
+                    import ai
+                    from openai import OpenAI
 
-                # 重新创建OpenAI客户端
-                ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
+                    # 重新创建OpenAI客户端
+                    ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
 
-                # 设置用户提示
-                ai.user_prompt = chapter_text
+                    # 设置用户提示
+                    ai.user_prompt = chapter_text
 
-                # 重新调用AI获取推荐结果
-                ai.response = ai.client.chat.completions.create(
-                    model="deepseek-chat",
-                    messages=[
-                        {"role": "system", "content": ai.system_prompt},
-                        {"role": "user", "content": ai.user_prompt},
-                    ],
-                    stream=False,
-                    response_format={
-                        'type': 'json_object'
-                    }
-                )
+                    # 重新调用AI获取推荐结果
+                    ai.response = ai.client.chat.completions.create(
+                        model="deepseek-chat",
+                        messages=[
+                            {"role": "system", "content": ai.system_prompt},
+                            {"role": "user", "content": ai.user_prompt},
+                        ],
+                        stream=False,
+                        response_format={
+                            'type': 'json_object'
+                        }
+                    )
 
-                # 获取结果
-                result = ai.response.choices[0].message.content
+                    # 获取结果
+                    result = ai.response.choices[0].message.content
 
-                # 解析JSON结果
-                recommendation = json.loads(result)
-                with open("./data/recommendation.json", 'w') as file:
-                    json.dump(recommendation, file)
+                    # 解析JSON结果
+                    recommendation = json.loads(result)
+                    with open("./data/recommendation.json", 'w') as file:
+                        json.dump(recommendation, file)
 
-                return jsonify(recommendation)
+                    return jsonify(recommendation)
 
             except json.JSONDecodeError:
                 return jsonify({'error': '阅读记录文件格式错误'}), 500
@@ -1094,6 +1193,21 @@ def get_local_music():
     except Exception as e:
         app.logger.error(f'获取本地音乐列表时出错: {str(e)}')
         return jsonify({'error': '获取本地音乐列表失败'}), 500
+
+
+@app.route('/api/recommendation_info')
+def get_recommendation_info():
+    """获取AI推荐的音乐信息"""
+    try:
+        recommendation_file = os.path.join(DATA_FOLDER, 'recommendation.json')
+        if os.path.exists(recommendation_file):
+            with open(recommendation_file, 'r', encoding='utf-8') as f:
+                recommendation_data = json.load(f)
+                return jsonify(recommendation_data)
+        return jsonify({'error': '没有找到推荐信息'}), 404
+    except Exception as e:
+        app.logger.error(f'获取推荐信息时出错: {str(e)}')
+        return jsonify({'error': '获取推荐信息失败'}), 500
 
 
 if __name__ == '__main__':

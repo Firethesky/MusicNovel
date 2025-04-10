@@ -35,6 +35,18 @@
         transform: translateY(-2px);
     }
 
+    #recommendation-mode {
+        background-color: #f5f5f5;
+        color: #333;
+        transition: all 0.3s ease;
+        cursor: pointer;
+    }
+
+    #recommendation-mode:hover {
+        background-color: #e9e9e9;
+        border-color: #ccc;
+    }
+
     .back-to-shelf {
         position: absolute;
         top: 20px;
@@ -71,6 +83,10 @@
 <div class="controls">
     <button onclick="prevPage()">上一页</button>
     <button onclick="nextPage()">下一页</button>
+    <select id="recommendation-mode" style="padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-right: 10px;">
+        <option value="free">自由推荐</option>
+        <option value="local">本地推荐</option>
+    </select>
     <button onclick="recommendMusic()" id="recommend-music-btn">推荐音乐</button>
 </div>
 
@@ -683,13 +699,20 @@
             console.log("开始推荐音乐, 请稍等10s左右");
             const bookFilename = "{{ book_filename }}";
             
+            // 获取推荐模式
+            const recommendationMode = document.getElementById('recommendation-mode').value;
+            console.log(`选择的推荐模式: ${recommendationMode}`);
+            
             // 调用AI推荐接口
             const response = await fetch('/recommend', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ book_filename: bookFilename })
+                body: JSON.stringify({ 
+                    book_filename: bookFilename,
+                    recommendation_mode: recommendationMode 
+                })
             });
             
             if (!response.ok) {
@@ -702,40 +725,59 @@
             // 处理推荐结果
             console.log("处理推荐音乐");
             if (data.music && data.music.length > 0) {
-                // 下载所有推荐的音乐
-                const downloadAllMusic = async () => {
-                    const downloadedSongs = [];
+                if (recommendationMode === 'local') {
+                    // 本地推荐模式：检查是否有推荐的本地音乐
+                    const localRecommendedSongs = data.music.filter(song => song.local_filename);
                     
-                    for (const song of data.music) {
-                        try {
-                            const searchResponse = await fetch(`/api/search_music?name=${encodeURIComponent(song.title)}`);
-                            
-                            if (!searchResponse.ok) {
-                                console.error(`搜索音乐失败: ${song.title}`);
-                                continue;
-                            }
-                            
-                            const searchResult = await searchResponse.json();
-                            
-                            if (Array.isArray(searchResult) && searchResult.length > 0) {
-                                downloadedSongs.push(song.title);
-                            }
-                        } catch (error) {
-                            console.error(`下载音乐失败: ${song.title}`, error);
-                        }
-                    }
-                    
-                    // 如果有成功下载的音乐，跳转到播放页面
-                    if (downloadedSongs.length > 0) {
+                    if (localRecommendedSongs.length > 0) {
+                        console.log(`找到${localRecommendedSongs.length}首本地推荐音乐`);
+                        // 直接跳转到播放页面，因为这些音乐已经在本地
                         window.location.href = `/analyze?autoplay=true`;
+                    } else {
+                        alert('未找到匹配的本地音乐');
                     }
-                };
-                
-                // 开始下载所有音乐
-                await downloadAllMusic();
+                } else {
+                    // 自由推荐模式：需要先下载音乐
+                    // 下载所有推荐的音乐
+                    const downloadAllMusic = async () => {
+                        const downloadedSongs = [];
+                        
+                        for (const song of data.music) {
+                            try {
+                                const searchResponse = await fetch(`/api/search_music?name=${encodeURIComponent(song.title)}`);
+                                
+                                if (!searchResponse.ok) {
+                                    console.error(`搜索音乐失败: ${song.title}`);
+                                    continue;
+                                }
+                                
+                                const searchResult = await searchResponse.json();
+                                
+                                if (Array.isArray(searchResult) && searchResult.length > 0) {
+                                    downloadedSongs.push(song.title);
+                                }
+                            } catch (error) {
+                                console.error(`下载音乐失败: ${song.title}`, error);
+                            }
+                        }
+                        
+                        // 如果有成功下载的音乐，跳转到播放页面
+                        if (downloadedSongs.length > 0) {
+                            window.location.href = `/analyze?autoplay=true`;
+                        } else {
+                            alert('未能成功下载任何推荐音乐');
+                        }
+                    };
+                    
+                    // 开始下载所有音乐
+                    await downloadAllMusic();
+                }
+            } else {
+                alert('未找到合适的推荐音乐');
             }
         } catch (error) {
             console.error('音乐推荐失败:', error);
+            alert('音乐推荐失败，请稍后再试');
         }
     }
 </script>

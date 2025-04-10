@@ -69,6 +69,11 @@
     <div id="local-music-list" class="tab-content" data-content="local-music"></div>
   </div>
   
+  <!-- 推荐信息展示面板 -->
+  <div id="recommendation-panel" class="recommendation-panel">
+    <!-- 推荐信息将在这里动态加载 -->
+  </div>
+  
 </div>
 
 <style>
@@ -387,6 +392,90 @@
     font-size: 13px;
     color: #666;
     display: block;
+  }
+  
+  /* 推荐信息面板样式 */
+  .recommendation-panel {
+    margin-top: 20px;
+    padding: 15px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background-color: #f9f9f9;
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 0.5s ease-in-out, padding 0.5s ease-in-out, margin 0.5s ease-in-out;
+  }
+  
+  .recommendation-panel.active {
+    max-height: 1000px;
+    margin-top: 20px;
+    padding: 15px;
+    margin-bottom: 30px;
+  }
+  
+  .recommendation-title {
+    margin-bottom: 15px;
+    text-align: center;
+  }
+  
+  .recommendation-title h3 {
+    margin: 0 0 10px 0;
+    color: #4CAF50;
+  }
+  
+  .recommendation-summary {
+    color: #666;
+    font-style: italic;
+    margin-bottom: 15px;
+    line-height: 1.4;
+  }
+  
+  .recommendation-music-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  
+  .recommendation-song-item {
+    padding: 10px;
+    background-color: white;
+    border-radius: 4px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    transition: all 0.3s ease;
+  }
+  
+  .recommendation-song-item:hover {
+    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    transform: translateY(-2px);
+  }
+  
+  .recommendation-song-item.current-playing {
+    border-left: 4px solid #4CAF50;
+    background-color: #f1f8e9;
+  }
+  
+  .song-title {
+    font-weight: bold;
+    margin-bottom: 5px;
+  }
+  
+  .song-mood {
+    color: #2196F3;
+    font-size: 0.9em;
+    margin-bottom: 5px;
+  }
+  
+  .song-reason {
+    font-size: 0.9em;
+    color: #555;
+    line-height: 1.4;
+  }
+  
+  .no-recommendation {
+    padding: 15px;
+    text-align: center;
+    color: #888;
+    font-style: italic;
   }
 </style>
 
@@ -814,6 +903,11 @@
     // 更新时间显示
     document.getElementById('current-time').textContent = formatTime(audioPlayer.currentTime);
     document.getElementById('total-time').textContent = formatTime(audioPlayer.duration);
+    
+    // 每10秒更新一次推荐列表高亮状态
+    if (Math.floor(audioPlayer.currentTime) % 10 === 0) {
+      highlightCurrentPlaying();
+    }
   }
   
   function formatTime(seconds) {
@@ -903,8 +997,12 @@
     // 与全局播放器同步
     syncWithGlobalPlayer();
     
-    // 重置播放器状态
-    // resetPlayer(); // 不再需要，因为已经与全局播放器同步
+    // 检查URL参数，判断是否需要加载推荐信息
+    const urlParams = new URLSearchParams(window.location.search);
+    if (urlParams.get('autoplay') === 'true') {
+      // 从推荐功能跳转来的，加载推荐信息
+      loadRecommendationInfo();
+    }
     
     // 初始化自动播放状态显示
     const autoPlayBtn = document.getElementById('auto-play-btn');
@@ -1274,5 +1372,148 @@
   document.addEventListener('DOMContentLoaded', function() {
     initializeMusicPlayer();
   });
+
+  // 加载推荐信息
+  function loadRecommendationInfo() {
+    fetch('/api/recommendation_info')
+      .then(response => {
+        if (!response.ok) {
+          throw new Error('无法获取推荐信息');
+        }
+        return response.json();
+      })
+      .then(data => {
+        displayRecommendationInfo(data);
+      })
+      .catch(error => {
+        console.error('加载推荐信息失败:', error);
+        const panel = document.getElementById('recommendation-panel');
+        panel.innerHTML = '<div class="no-recommendation">加载推荐信息失败</div>';
+        panel.classList.add('active');
+      });
+  }
+  
+  // 显示推荐信息
+  function displayRecommendationInfo(data) {
+    const panel = document.getElementById('recommendation-panel');
+    panel.innerHTML = '';
+    
+    if (!data || !data.music || data.music.length === 0) {
+      panel.innerHTML = '<div class="no-recommendation">没有找到推荐音乐</div>';
+      panel.classList.add('active');
+      return;
+    }
+    
+    // 添加标题区域
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'recommendation-title';
+    titleDiv.innerHTML = `<h3>AI推荐音乐</h3>
+                        <p class="recommendation-summary">${data.summary || ''}</p>`;
+    panel.appendChild(titleDiv);
+    
+    // 添加音乐列表
+    const musicList = document.createElement('div');
+    musicList.className = 'recommendation-music-list';
+    
+    data.music.forEach(song => {
+      const songItem = document.createElement('div');
+      songItem.className = 'recommendation-song-item';
+      songItem.dataset.title = song.title; // 存储标题用于高亮匹配
+      
+      songItem.innerHTML = `
+        <div class="song-title">${song.title}</div>
+        <div class="song-mood">${song.mood || ''}</div>
+        <div class="song-reason">${song.reason || ''}</div>
+      `;
+      
+      // 点击推荐项尝试播放对应歌曲
+      songItem.addEventListener('click', function() {
+        const songTitle = song.title;
+        tryPlaySongByTitle(songTitle);
+      });
+      
+      musicList.appendChild(songItem);
+    });
+    
+    panel.appendChild(musicList);
+    panel.classList.add('active');
+    
+    // 如果当前有歌曲正在播放，检查是否需要高亮显示
+    highlightCurrentPlaying();
+  }
+  
+  // 尝试通过标题播放歌曲
+  function tryPlaySongByTitle(title) {
+    // 在当前歌曲列表中查找
+    if (currentSongs && currentSongs.length > 0) {
+      const index = currentSongs.findIndex(song => song.name.includes(title) || title.includes(song.name));
+      if (index >= 0) {
+        playSong(index);
+        return;
+      }
+    }
+    
+    // 在本地歌曲中查找
+    if (window.localSongs && window.localSongs.length > 0) {
+      const index = window.localSongs.findIndex(song => song.name.includes(title) || title.includes(song.name));
+      if (index >= 0) {
+        playLocalSong(index);
+        return;
+      }
+    }
+    
+    // 如果未找到，尝试搜索此歌曲
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.value = title;
+      handleSearch();
+    }
+  }
+  
+  // 高亮当前播放的推荐歌曲
+  function highlightCurrentPlaying() {
+    if (!audioPlayer) return;
+    
+    const songItems = document.querySelectorAll('.recommendation-song-item');
+    songItems.forEach(item => {
+      item.classList.remove('current-playing');
+      
+      // 获取当前播放的歌曲信息
+      let currentSong = null;
+      if (currentPlayingSource === 'search' && currentSongIndex >= 0 && currentSongs.length > currentSongIndex) {
+        currentSong = currentSongs[currentSongIndex];
+      } else if (currentPlayingSource === 'local' && window.localSongs && localSongIndex >= 0 && window.localSongs.length > localSongIndex) {
+        currentSong = window.localSongs[localSongIndex];
+      }
+      
+      if (currentSong) {
+        const songTitle = item.dataset.title;
+        const currentTitle = currentSong.name;
+        
+        // 如果标题匹配或包含关系，添加高亮
+        if ((songTitle && currentTitle) && 
+            (songTitle.includes(currentTitle) || currentTitle.includes(songTitle))) {
+          item.classList.add('current-playing');
+          // 让高亮项滚动到可见区域
+          item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+      }
+    });
+  }
+  
+  // 修改playSong和playLocalSong函数，添加对highlightCurrentPlaying的调用
+  const originalPlaySong = playSong;
+  playSong = function(index) {
+    originalPlaySong(index);
+    // 播放后更新高亮状态
+    setTimeout(highlightCurrentPlaying, 100);
+  };
+  
+  const originalPlayLocalSong = playLocalSong;
+  playLocalSong = function(index) {
+    originalPlayLocalSong(index);
+    // 播放后更新高亮状态
+    setTimeout(highlightCurrentPlaying, 100);
+  };
 </script>
 {% endblock %} 
