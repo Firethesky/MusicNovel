@@ -1210,6 +1210,223 @@ def get_recommendation_info():
         return jsonify({'error': '获取推荐信息失败'}), 500
 
 
+def parse_qq_music_playlist(playlist_url):
+    """解析QQ音乐歌单，返回歌曲列表"""
+    try:
+        app.logger.info(f'开始解析QQ音乐歌单: {playlist_url}')
+        
+        # 验证URL格式
+        if not ('y.qq.com' in playlist_url or 'i.y.qq.com' in playlist_url):
+            app.logger.error('不是有效的QQ音乐歌单链接')
+            return []
+            
+        # 设置API请求
+        api_url = f'https://www.52api.cn/api/qqMusic_details?key=UoUnzlrUpu0OTtqUz2E3XKQMpX&url={quote(playlist_url)}'
+        app.logger.info(f'调用歌单API: {api_url}')
+        
+        # 请求歌单数据
+        response = requests.get(api_url, timeout=15)
+        response.raise_for_status()
+        
+        # 解析响应数据
+        data = response.json()
+        app.logger.info(f'歌单API响应: {data.keys() if isinstance(data, dict) else "非字典响应"}')
+        
+        if isinstance(data, dict) and data.get('code') == 200 and data.get('data'):
+            song_list = data['data'].get('detailsList', [])
+            app.logger.info(f'成功获取歌单，共 {len(song_list)} 首歌曲')
+            return song_list
+        else:
+            app.logger.error(f'歌单API返回无效数据: {data}')
+            return []
+            
+    except requests.exceptions.RequestException as e:
+        app.logger.error(f'请求歌单API失败: {str(e)}')
+        return []
+    except ValueError as e:
+        app.logger.error(f'解析歌单JSON响应失败: {str(e)}')
+        return []
+    except Exception as e:
+        app.logger.error(f'解析QQ音乐歌单时出错: {str(e)}')
+        return []
+
+
+@app.route('/recommend_playlist', methods=['POST'])
+def recommend_playlist():
+    """处理基于QQ音乐歌单的推荐请求"""
+    try:
+        # 获取请求数据
+        data = request.get_json()
+        book_filename = data.get('book_filename', '')
+        playlist_url = data.get('playlist_url', '')
+        
+        app.logger.info(f'收到歌单推荐请求: 书籍={book_filename}, 歌单链接={playlist_url}')
+        
+        if not book_filename or not playlist_url:
+            return jsonify({'error': '缺少必要参数'}), 400
+            
+        # 获取书籍内容
+        reading_contents_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
+        if not os.path.exists(reading_contents_file):
+            return jsonify({'error': '没有找到阅读记录'}), 404
+            
+        try:
+            with open(reading_contents_file, 'r', encoding='utf-8') as f:
+                reading_data = json.load(f)
+                
+            # 获取指定书籍的阅读内容
+            book_content = reading_data.get(book_filename, {})
+            if not book_content:
+                return jsonify({'error': '未找到该书籍的阅读记录'}), 404
+                
+            # 获取当前章节内容
+            current_chapter = book_content.get('current_chapter', {})
+            chapter_text = current_chapter.get('text', '')
+            
+            if not chapter_text:
+                return jsonify({'error': '当前章节没有内容'}), 400
+                
+            # 解析QQ音乐歌单
+            song_list = parse_qq_music_playlist(playlist_url)
+            
+            if not song_list:
+                return jsonify({'error': '无法解析歌单或歌单为空'}), 400
+                
+            app.logger.info(f'成功解析歌单，共 {len(song_list)} 首歌曲')
+            
+            # 导入AI模块并重新初始化
+            import ai
+            from openai import OpenAI
+            
+            # 重新创建OpenAI客户端
+            ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
+            
+            # 构建包含歌单音乐列表的提示
+            music_list_text = "\n".join([
+                f"{i+1}. {song.get('songName', '未知歌曲')} - {song.get('singer', [{}])[0].get('name', '未知歌手') if isinstance(song.get('singer'), list) else '未知歌手'}" 
+                for i, song in enumerate(song_list)
+            ])
+            
+            playlist_system_prompt = ai.system_prompt + f"\n\n仅从以下歌曲中进行推荐：\n{music_list_text}"
+            
+            app.logger.info(f'调用AI进行歌单推荐')
+            
+            # 调用AI获取推荐结果
+            ai.response = ai.client.chat.completions.create(
+                model="deepseek-chat",
+                messages=[
+                    {"role": "system", "content": playlist_system_prompt},
+                    {"role": "user", "content": chapter_text},
+                ],
+                stream=False,
+                response_format={
+                    'type': 'json_object'
+                }
+            )
+            
+            # 获取结果
+            result = ai.response.choices[0].message.content
+            
+            # 解析JSON结果
+            recommendation = json.loads(result)
+            app.logger.info(f'AI推荐结果: {recommendation.keys() if isinstance(recommendation, dict) else "非字典响应"}')
+            
+            # 处理推荐结果 - 将歌曲名称与歌单中的歌曲匹配，并添加下载信息
+            if 'music' in recommendation and isinstance(recommendation['music'], list):
+                # 创建歌单中歌曲名称到歌曲信息的映射
+                song_map = {song.get('songName', '').lower(): song for song in song_list}
+                
+                # 处理每一首推荐的歌曲
+                for i, song in enumerate(recommendation['music']):
+                    title = song.get('title', '').lower()
+                    app.logger.info(f'处理推荐歌曲: {title}')
+                    
+                    # 尝试精确匹配歌单中的歌曲
+                    matched_song = None
+                    if title in song_map:
+                        matched_song = song_map[title]
+                    else:
+                        # 尝试部分匹配
+                        for song_name, song_data in song_map.items():
+                            if title in song_name or song_name in title:
+                                matched_song = song_data
+                                break
+                    
+                    if matched_song:
+                        # 找到匹配的歌曲，记录歌曲信息
+                        singer_name = matched_song.get('singer', [{}])[0].get('name', '未知歌手') if isinstance(matched_song.get('singer'), list) else '未知歌手'
+                        app.logger.info(f'找到匹配歌曲: {matched_song.get("songName")} - {singer_name}')
+                        recommendation['music'][i]['matched'] = {
+                            'name': matched_song.get('songName', ''),
+                            'singer': singer_name,
+                            'album': matched_song.get('albumName', ''),
+                            'source': 'playlist'
+                        }
+            
+            # 保存推荐结果
+            with open(os.path.join(DATA_FOLDER, 'recommendation.json'), 'w', encoding='utf-8') as file:
+                json.dump(recommendation, file, ensure_ascii=False, indent=2)
+            
+            app.logger.info('歌单推荐完成，结果已保存')
+            return jsonify(recommendation)
+            
+        except json.JSONDecodeError as e:
+            app.logger.error(f'阅读记录或推荐结果JSON解析错误: {str(e)}')
+            return jsonify({'error': 'JSON格式错误'}), 500
+            
+    except Exception as e:
+        app.logger.error(f'处理歌单推荐请求时出错: {str(e)}')
+        return jsonify({'error': str(e)}), 500
+
+
+@app.route('/save_recommendation_status', methods=['POST'])
+def save_recommendation_status():
+    """保存带有下载状态的增强版推荐数据"""
+    try:
+        # 获取推荐状态数据
+        recommendation_data = request.get_json()
+        if not recommendation_data:
+            return jsonify({'error': '没有提供推荐数据'}), 400
+        
+        app.logger.info(f'保存增强版推荐数据，包含 {recommendation_data.get("download_status", {}).get("total", 0)} 首歌曲的下载状态')
+        
+        # 保存到文件
+        recommendation_file = os.path.join(DATA_FOLDER, 'recommendation_enhanced.json')
+        with open(recommendation_file, 'w', encoding='utf-8') as f:
+            json.dump(recommendation_data, f, ensure_ascii=False, indent=2)
+        
+        # 同时更新原始recommendation.json文件，保持兼容性
+        original_file = os.path.join(DATA_FOLDER, 'recommendation.json')
+        with open(original_file, 'w', encoding='utf-8') as f:
+            # 移除下载状态信息，只保留原始推荐数据
+            original_data = recommendation_data.copy()
+            if 'download_status' in original_data:
+                del original_data['download_status']
+            json.dump(original_data, f, ensure_ascii=False, indent=2)
+        
+        return jsonify({'success': True, 'message': '推荐状态保存成功'})
+    except Exception as e:
+        app.logger.error(f'保存推荐状态时出错: {str(e)}')
+        return jsonify({'error': f'保存推荐状态失败: {str(e)}'}), 500
+
+
+@app.route('/api/recommendation_enhanced')
+def get_enhanced_recommendation():
+    """获取带有下载状态的增强版推荐数据"""
+    try:
+        recommendation_file = os.path.join(DATA_FOLDER, 'recommendation_enhanced.json')
+        if os.path.exists(recommendation_file):
+            with open(recommendation_file, 'r', encoding='utf-8') as f:
+                recommendation_data = json.load(f)
+                return jsonify(recommendation_data)
+        else:
+            # 如果增强版文件不存在，返回普通版本
+            return get_recommendation_info()
+    except Exception as e:
+        app.logger.error(f'获取增强版推荐信息时出错: {str(e)}')
+        return jsonify({'error': '获取推荐信息失败'}), 500
+
+
 if __name__ == '__main__':
     # server = pywsgi.WSGIServer(('127.0.0.1', 5000), app)
     # server.serve_forever()

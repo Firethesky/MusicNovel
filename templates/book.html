@@ -72,6 +72,73 @@
     #recommend-music-btn:hover {
         background-color: #1976D2;
     }
+    
+    /* 模态对话框样式 */
+    .modal {
+        display: none;
+        position: fixed;
+        z-index: 1000;
+        left: 0;
+        top: 0;
+        width: 100%;
+        height: 100%;
+        background-color: rgba(0,0,0,0.5);
+    }
+    
+    .modal-content {
+        background-color: #fefefe;
+        margin: 15% auto;
+        padding: 20px;
+        border-radius: 5px;
+        width: 80%;
+        max-width: 500px;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.2);
+        animation: modalopen 0.3s;
+    }
+    
+    @keyframes modalopen {
+        from {opacity: 0; transform: translateY(-50px);}
+        to {opacity: 1; transform: translateY(0);}
+    }
+    
+    .close {
+        color: #aaa;
+        float: right;
+        font-size: 28px;
+        font-weight: bold;
+        cursor: pointer;
+        transition: color 0.3s;
+    }
+    
+    .close:hover,
+    .close:focus {
+        color: #333;
+        text-decoration: none;
+    }
+    
+    #playlist-url {
+        width: 100%;
+        padding: 10px;
+        margin: 15px 0;
+        border: 1px solid #ddd;
+        border-radius: 4px;
+        box-sizing: border-box;
+    }
+    
+    #submit-playlist {
+        background-color: #2196F3;
+        color: white;
+        border: none;
+        padding: 10px 20px;
+        border-radius: 4px;
+        cursor: pointer;
+        float: right;
+        transition: background-color 0.3s;
+    }
+    
+    #submit-playlist:hover {
+        background-color: #0b7dda;
+    }
 </style>
 
 <!-- 返回书架按钮 -->
@@ -86,8 +153,20 @@
     <select id="recommendation-mode" style="padding: 8px; border-radius: 4px; border: 1px solid #ddd; margin-right: 10px;">
         <option value="free">自由推荐</option>
         <option value="local">本地推荐</option>
+        <option value="playlist">歌单推荐</option>
     </select>
     <button onclick="recommendMusic()" id="recommend-music-btn">推荐音乐</button>
+</div>
+
+<!-- 歌单URL输入模态对话框 -->
+<div id="playlist-modal" class="modal">
+    <div class="modal-content">
+        <span class="close">&times;</span>
+        <h3>请输入QQ音乐歌单分享链接</h3>
+        <p>格式如: https://y.qq.com/n/ryqq/playlist/...</p>
+        <input type="text" id="playlist-url" placeholder="例如: https://y.qq.com/n/ryqq/playlist/...">
+        <button id="submit-playlist">确定</button>
+    </div>
 </div>
 
 <!--<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js"></script>-->
@@ -703,6 +782,189 @@
             const recommendationMode = document.getElementById('recommendation-mode').value;
             console.log(`选择的推荐模式: ${recommendationMode}`);
             
+            // 处理歌单推荐模式
+            if (recommendationMode === 'playlist') {
+                // 显示歌单输入模态对话框
+                const modal = document.getElementById('playlist-modal');
+                modal.style.display = 'block';
+                
+                // 关闭按钮事件
+                const closeBtn = modal.querySelector('.close');
+                closeBtn.onclick = function() {
+                    modal.style.display = 'none';
+                };
+                
+                // 点击模态框外部关闭
+                window.onclick = function(event) {
+                    if (event.target == modal) {
+                        modal.style.display = 'none';
+                    }
+                };
+                
+                // 提交歌单链接
+                document.getElementById('submit-playlist').onclick = async function() {
+                    const playlistUrl = document.getElementById('playlist-url').value.trim();
+                    if (!playlistUrl) {
+                        alert('请输入有效的歌单链接');
+                        return;
+                    }
+                    
+                    // 隐藏对话框
+                    modal.style.display = 'none';
+                    
+                    console.log(`使用歌单推荐模式，歌单链接: ${playlistUrl}`);
+                    
+                    try {
+                        // 调用歌单推荐API
+                        const response = await fetch('/recommend_playlist', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                book_filename: bookFilename,
+                                playlist_url: playlistUrl
+                            })
+                        });
+                        
+                        if (!response.ok) {
+                            throw new Error('歌单推荐请求失败');
+                        }
+                        
+                        console.log("等待推荐结果");
+                        const data = await response.json();
+                        
+                        // 处理推荐结果
+                        console.log("处理推荐音乐");
+                        if (data.music && data.music.length > 0) {
+                            // 下载所有推荐的音乐
+                            const downloadAllMusic = async () => {
+                                const downloadedSongs = [];
+                                const failedSongs = [];
+                                
+                                // 创建下载状态记录
+                                const downloadStatus = {
+                                    total: data.music.length,
+                                    success: 0,
+                                    failed: 0,
+                                    details: []
+                                };
+                                
+                                for (const song of data.music) {
+                                    try {
+                                        console.log(`尝试下载歌曲: ${song.title}`);
+                                        const searchResponse = await fetch(`/api/search_music?name=${encodeURIComponent(song.title)}`);
+                                        
+                                        if (!searchResponse.ok) {
+                                            console.error(`搜索音乐失败: ${song.title}`);
+                                            failedSongs.push({
+                                                title: song.title,
+                                                reason: '搜索失败'
+                                            });
+                                            downloadStatus.failed++;
+                                            downloadStatus.details.push({
+                                                title: song.title,
+                                                status: 'failed',
+                                                reason: '搜索失败'
+                                            });
+                                            continue;
+                                        }
+                                        
+                                        const searchResult = await searchResponse.json();
+                                        
+                                        if (Array.isArray(searchResult) && searchResult.length > 0) {
+                                            downloadedSongs.push({
+                                                title: song.title,
+                                                fileInfo: searchResult[0]
+                                            });
+                                            downloadStatus.success++;
+                                            downloadStatus.details.push({
+                                                title: song.title,
+                                                status: 'success',
+                                                fileInfo: searchResult[0]
+                                            });
+                                            console.log(`歌曲下载成功: ${song.title}`);
+                                        } else {
+                                            failedSongs.push({
+                                                title: song.title,
+                                                reason: '未找到音乐资源'
+                                            });
+                                            downloadStatus.failed++;
+                                            downloadStatus.details.push({
+                                                title: song.title,
+                                                status: 'failed',
+                                                reason: '未找到音乐资源'
+                                            });
+                                            console.error(`未找到音乐资源: ${song.title}`);
+                                        }
+                                    } catch (error) {
+                                        console.error(`下载音乐失败: ${song.title}`, error);
+                                        failedSongs.push({
+                                            title: song.title,
+                                            reason: error.message || '下载过程出错'
+                                        });
+                                        downloadStatus.failed++;
+                                        downloadStatus.details.push({
+                                            title: song.title,
+                                            status: 'failed',
+                                            reason: error.message || '下载过程出错'
+                                        });
+                                    }
+                                }
+                                
+                                // 合并原始推荐数据和下载状态
+                                const enhancedRecommendation = {
+                                    ...data,
+                                    download_status: downloadStatus
+                                };
+                                
+                                // 保存增强的推荐数据到服务器
+                                try {
+                                    await fetch('/save_recommendation_status', {
+                                        method: 'POST',
+                                        headers: {
+                                            'Content-Type': 'application/json'
+                                        },
+                                        body: JSON.stringify(enhancedRecommendation)
+                                    });
+                                    console.log('推荐状态已保存到服务器');
+                                } catch (error) {
+                                    console.error('保存推荐状态失败:', error);
+                                }
+                                
+                                // 如果有成功下载的音乐，跳转到播放页面
+                                if (downloadedSongs.length > 0) {
+                                    console.log(`成功下载 ${downloadedSongs.length} 首歌曲，失败 ${failedSongs.length} 首`);
+                                    
+                                    // 构建URL参数，包含成功和失败信息
+                                    const params = new URLSearchParams({
+                                        autoplay: 'true',
+                                        success: downloadedSongs.length,
+                                        failed: failedSongs.length,
+                                        mode: 'playlist'
+                                    });
+                                    
+                                    window.location.href = `/analyze?${params.toString()}`;
+                                } else {
+                                    console.log(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
+                                }
+                            };
+                            
+                            // 开始下载所有音乐
+                            await downloadAllMusic();
+                        } else {
+                            alert('未找到合适的推荐音乐');
+                        }
+                    } catch (error) {
+                        console.error('歌单推荐失败:', error);
+                        alert('歌单推荐失败，请稍后再试');
+                    }
+                };
+                
+                return; // 中断函数执行，等待用户在模态框中操作
+            }
+            
+            // 原有的推荐逻辑
             // 调用AI推荐接口
             const response = await fetch('/recommend', {
                 method: 'POST',
@@ -731,8 +993,58 @@
                     
                     if (localRecommendedSongs.length > 0) {
                         console.log(`找到${localRecommendedSongs.length}首本地推荐音乐`);
+                        
+                        // 创建下载状态记录
+                        const downloadStatus = {
+                            total: data.music.length,
+                            success: localRecommendedSongs.length,
+                            failed: data.music.length - localRecommendedSongs.length,
+                            details: []
+                        };
+                        
+                        // 记录每首歌曲的状态
+                        for (const song of data.music) {
+                            const hasLocalFile = song.local_filename !== undefined;
+                            downloadStatus.details.push({
+                                title: song.title,
+                                status: hasLocalFile ? 'success' : 'failed',
+                                reason: hasLocalFile ? '' : '本地未找到匹配歌曲'
+                            });
+                        }
+                        
+                        // 记录未匹配的歌曲
+                        const failedSongs = data.music.filter(song => !song.local_filename);
+                        
+                        // 合并原始推荐数据和下载状态
+                        const enhancedRecommendation = {
+                            ...data,
+                            download_status: downloadStatus
+                        };
+                        
+                        // 保存增强的推荐数据到服务器
+                        try {
+                            await fetch('/save_recommendation_status', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify(enhancedRecommendation)
+                            });
+                            console.log('推荐状态已保存到服务器');
+                        } catch (error) {
+                            console.error('保存推荐状态失败:', error);
+                        }
+                        
+                        // 构建URL参数，包含成功和失败信息
+                        const params = new URLSearchParams({
+                            autoplay: 'true',
+                            success: localRecommendedSongs.length,
+                            failed: failedSongs.length,
+                            mode: 'local'
+                        });
+                        
                         // 直接跳转到播放页面，因为这些音乐已经在本地
-                        window.location.href = `/analyze?autoplay=true`;
+                        window.location.href = `/analyze?${params.toString()}`;
                     } else {
                         alert('未找到匹配的本地音乐');
                     }
@@ -741,31 +1053,113 @@
                     // 下载所有推荐的音乐
                     const downloadAllMusic = async () => {
                         const downloadedSongs = [];
+                        const failedSongs = [];
+                        
+                        // 创建下载状态记录
+                        const downloadStatus = {
+                            total: data.music.length,
+                            success: 0,
+                            failed: 0,
+                            details: []
+                        };
                         
                         for (const song of data.music) {
                             try {
+                                console.log(`尝试下载歌曲: ${song.title}`);
                                 const searchResponse = await fetch(`/api/search_music?name=${encodeURIComponent(song.title)}`);
                                 
                                 if (!searchResponse.ok) {
                                     console.error(`搜索音乐失败: ${song.title}`);
+                                    failedSongs.push({
+                                        title: song.title,
+                                        reason: '搜索失败'
+                                    });
+                                    downloadStatus.failed++;
+                                    downloadStatus.details.push({
+                                        title: song.title,
+                                        status: 'failed',
+                                        reason: '搜索失败'
+                                    });
                                     continue;
                                 }
                                 
                                 const searchResult = await searchResponse.json();
                                 
                                 if (Array.isArray(searchResult) && searchResult.length > 0) {
-                                    downloadedSongs.push(song.title);
+                                    downloadedSongs.push({
+                                        title: song.title,
+                                        fileInfo: searchResult[0]
+                                    });
+                                    downloadStatus.success++;
+                                    downloadStatus.details.push({
+                                        title: song.title,
+                                        status: 'success',
+                                        fileInfo: searchResult[0]
+                                    });
+                                    console.log(`歌曲下载成功: ${song.title}`);
+                                } else {
+                                    failedSongs.push({
+                                        title: song.title,
+                                        reason: '未找到音乐资源'
+                                    });
+                                    downloadStatus.failed++;
+                                    downloadStatus.details.push({
+                                        title: song.title,
+                                        status: 'failed',
+                                        reason: '未找到音乐资源'
+                                    });
+                                    console.error(`未找到音乐资源: ${song.title}`);
                                 }
                             } catch (error) {
                                 console.error(`下载音乐失败: ${song.title}`, error);
+                                failedSongs.push({
+                                    title: song.title,
+                                    reason: error.message || '下载过程出错'
+                                });
+                                downloadStatus.failed++;
+                                downloadStatus.details.push({
+                                    title: song.title,
+                                    status: 'failed',
+                                    reason: error.message || '下载过程出错'
+                                });
                             }
+                        }
+                        
+                        // 合并原始推荐数据和下载状态
+                        const enhancedRecommendation = {
+                            ...data,
+                            download_status: downloadStatus
+                        };
+                        
+                        // 保存增强的推荐数据到服务器
+                        try {
+                            await fetch('/save_recommendation_status', {
+                                method: 'POST',
+                                headers: {
+                                    'Content-Type': 'application/json'
+                                },
+                                body: JSON.stringify(enhancedRecommendation)
+                            });
+                            console.log('推荐状态已保存到服务器');
+                        } catch (error) {
+                            console.error('保存推荐状态失败:', error);
                         }
                         
                         // 如果有成功下载的音乐，跳转到播放页面
                         if (downloadedSongs.length > 0) {
-                            window.location.href = `/analyze?autoplay=true`;
+                            console.log(`成功下载 ${downloadedSongs.length} 首歌曲，失败 ${failedSongs.length} 首`);
+                            
+                            // 构建URL参数，包含成功和失败信息
+                            const params = new URLSearchParams({
+                                autoplay: 'true',
+                                success: downloadedSongs.length,
+                                failed: failedSongs.length,
+                                mode: 'free'
+                            });
+                            
+                            window.location.href = `/analyze?${params.toString()}`;
                         } else {
-                            alert('未能成功下载任何推荐音乐');
+                            alert(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
                         }
                     };
                     

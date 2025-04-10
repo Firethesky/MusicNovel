@@ -1375,26 +1375,46 @@
 
   // 加载推荐信息
   function loadRecommendationInfo() {
-    fetch('/api/recommendation_info')
+    console.log('加载推荐信息');
+    const panel = document.getElementById('recommendation-panel');
+    if (!panel) {
+      console.error('找不到推荐面板元素');
+      return;
+    }
+    
+    panel.innerHTML = '<div class="loading">加载推荐信息中...</div>';
+    panel.classList.add('active');
+    
+    // 检查URL参数，判断是否有下载信息
+    const urlParams = new URLSearchParams(window.location.search);
+    const mode = urlParams.get('mode');
+    const successCount = urlParams.get('success');
+    const failedCount = urlParams.get('failed');
+    
+    // 使用增强版API获取推荐信息，包含下载状态
+    fetch('/api/recommendation_enhanced')
       .then(response => {
         if (!response.ok) {
-          throw new Error('无法获取推荐信息');
+          throw new Error('获取推荐信息失败');
         }
         return response.json();
       })
       .then(data => {
-        displayRecommendationInfo(data);
+        displayEnhancedRecommendationInfo(data, {
+          mode: mode,
+          successCount: successCount,
+          failedCount: failedCount
+        });
       })
       .catch(error => {
         console.error('加载推荐信息失败:', error);
-        const panel = document.getElementById('recommendation-panel');
         panel.innerHTML = '<div class="no-recommendation">加载推荐信息失败</div>';
         panel.classList.add('active');
       });
   }
   
-  // 显示推荐信息
-  function displayRecommendationInfo(data) {
+  // 显示增强版推荐信息
+  function displayEnhancedRecommendationInfo(data, params) {
     const panel = document.getElementById('recommendation-panel');
     panel.innerHTML = '';
     
@@ -1407,8 +1427,27 @@
     // 添加标题区域
     const titleDiv = document.createElement('div');
     titleDiv.className = 'recommendation-title';
-    titleDiv.innerHTML = `<h3>AI推荐音乐</h3>
-                        <p class="recommendation-summary">${data.summary || ''}</p>`;
+    
+    // 添加推荐摘要
+    let titleHtml = `<h3>AI推荐音乐</h3>
+                  <p class="recommendation-summary">${data.summary || ''}</p>`;
+    
+    // 如果有下载状态信息，添加状态摘要
+    if (data.download_status) {
+      const status = data.download_status;
+      titleHtml += `<p class="download-status">
+                    下载状态: 成功 ${status.success}/${status.total} 首
+                    ${status.failed > 0 ? `，失败 ${status.failed} 首` : ''}
+                  </p>`;
+    } else if (params.successCount && params.failedCount) {
+      // 如果没有状态但有URL参数，使用参数信息
+      titleHtml += `<p class="download-status">
+                    下载状态: 成功 ${params.successCount} 首
+                    ${parseInt(params.failedCount) > 0 ? `，失败 ${params.failedCount} 首` : ''}
+                  </p>`;
+    }
+    
+    titleDiv.innerHTML = titleHtml;
     panel.appendChild(titleDiv);
     
     // 添加音乐列表
@@ -1420,11 +1459,39 @@
       songItem.className = 'recommendation-song-item';
       songItem.dataset.title = song.title; // 存储标题用于高亮匹配
       
-      songItem.innerHTML = `
+      // 检查是否是歌单推荐模式下的歌曲
+      const isPlaylistSong = params.mode === 'playlist' || (data.download_status && data.download_status.details);
+      
+      // 检查下载状态
+      let downloadStatus = '';
+      if (data.download_status && data.download_status.details) {
+        // 查找当前歌曲的下载状态
+        const songStatus = data.download_status.details.find(s => s.title === song.title);
+        
+        if (songStatus) {
+          if (songStatus.status === 'success') {
+            downloadStatus = '<div class="song-status success">已下载</div>';
+          } else {
+            downloadStatus = `<div class="song-status failed">下载失败: ${songStatus.reason || '未知原因'}</div>`;
+            songItem.classList.add('download-failed');
+          }
+        }
+      }
+      
+      // 构建HTML
+      let songHtml = `
         <div class="song-title">${song.title}</div>
         <div class="song-mood">${song.mood || ''}</div>
         <div class="song-reason">${song.reason || ''}</div>
+        ${downloadStatus}
       `;
+      
+      // 如果是歌单推荐模式且有匹配信息，添加匹配信息
+      if (isPlaylistSong && song.matched) {
+        songHtml += `<div class="song-matched">匹配歌曲: ${song.matched.name} - ${song.matched.singer}</div>`;
+      }
+      
+      songItem.innerHTML = songHtml;
       
       // 点击推荐项尝试播放对应歌曲
       songItem.addEventListener('click', function() {
@@ -1436,6 +1503,88 @@
     });
     
     panel.appendChild(musicList);
+    
+    // 添加样式
+    const style = document.createElement('style');
+    style.textContent = `
+      .recommendation-song-item {
+        padding: 10px;
+        margin-bottom: 10px;
+        background-color: #f9f9f9;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: all 0.2s ease;
+      }
+      
+      .recommendation-song-item:hover {
+        background-color: #f0f0f0;
+        transform: translateY(-2px);
+      }
+      
+      .recommendation-song-item.current-playing {
+        background-color: #e1f5fe;
+        border-left: 3px solid #2196F3;
+      }
+      
+      .recommendation-song-item.download-failed {
+        background-color: #ffebee;
+        border-left: 3px solid #f44336;
+      }
+      
+      .song-title {
+        font-weight: bold;
+        margin-bottom: 5px;
+      }
+      
+      .song-mood {
+        color: #666;
+        font-style: italic;
+        margin-bottom: 5px;
+      }
+      
+      .song-reason {
+        font-size: 0.9em;
+        color: #555;
+        margin-bottom: 5px;
+      }
+      
+      .song-status {
+        font-size: 0.8em;
+        padding: 2px 5px;
+        border-radius: 3px;
+        display: inline-block;
+        margin-top: 5px;
+      }
+      
+      .song-status.success {
+        background-color: #e8f5e9;
+        color: #2e7d32;
+      }
+      
+      .song-status.failed {
+        background-color: #ffebee;
+        color: #c62828;
+      }
+      
+      .song-matched {
+        font-size: 0.85em;
+        color: #555;
+        margin-top: 5px;
+        padding-top: 5px;
+        border-top: 1px dashed #ddd;
+      }
+      
+      .download-status {
+        font-size: 0.9em;
+        color: #555;
+        margin-top: 5px;
+        padding: 5px;
+        background-color: #f5f5f5;
+        border-radius: 4px;
+      }
+    `;
+    document.head.appendChild(style);
+    
     panel.classList.add('active');
     
     // 如果当前有歌曲正在播放，检查是否需要高亮显示
@@ -1515,5 +1664,11 @@
     // 播放后更新高亮状态
     setTimeout(highlightCurrentPlaying, 100);
   };
+
+  // 显示推荐信息 (保留原有函数用于向后兼容)
+  function displayRecommendationInfo(data) {
+    // 直接调用增强版函数，不传递参数
+    displayEnhancedRecommendationInfo(data, {});
+  }
 </script>
 {% endblock %} 
