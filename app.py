@@ -3,14 +3,17 @@ import base64
 import json
 import os
 import threading
+from http import HTTPStatus
 from threading import Lock
 import requests
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 
 import ebooklib
 from bs4 import BeautifulSoup
 from ebooklib import epub
 from flask import Flask, render_template, request, redirect, url_for, flash, send_from_directory, jsonify
+from gevent import pywsgi
+from openai import OpenAI
 
 app = Flask(__name__)
 app.secret_key = 'your_secret_key'
@@ -269,7 +272,7 @@ atexit.register(save_on_exit)
 
 @app.route('/')
 def home():
-    return render_template('home.html', title="首页")
+    return render_template('home.html', title="首页", book_cover=None)
 
 
 # 添加访问上传文件的路由
@@ -327,16 +330,106 @@ def bookshelf():
             else:
                 app.logger.warning(f'Skipping file: {file} (not an EPUB or not readable)')
 
-        return render_template('bookshelf.html', books=epub_files)
+        return render_template('bookshelf.html', books=epub_files, book_cover=None)
     except Exception as e:
         app.logger.error(f'Error in bookshelf route: {str(e)}')
         flash('加载书架时发生错误')
-        return render_template('bookshelf.html', books=[])
+        return render_template('bookshelf.html', books=[], book_cover=None)
 
 
 @app.route('/book/<filename>')
 def read_book(filename):
-    return render_template('book.html', book_filename=filename)
+    print("阅读书本")
+
+    # 检查data/book-covers目录下是否有匹配的书籍封面
+    book_cover = None
+    book_covers_dir = os.path.join(DATA_FOLDER, 'book-covers')
+    if os.path.exists(book_covers_dir):
+        # 获取文件名（不带扩展名）用于匹配封面
+        book_name = os.path.splitext(filename)[0]
+
+        # 检查可能的封面文件格式
+        possible_extensions = ['.jpg', '.jpeg', '.png', '.gif']
+        for ext in possible_extensions:
+            cover_path = os.path.join(book_covers_dir, book_name + ext)
+            if os.path.exists(cover_path):
+                # 找到封面，使用相对路径
+                book_cover = '/data/book-covers/' + book_name + ext
+                break
+
+        # 如果找不到精确匹配的文件名，尝试部分匹配
+        if not book_cover:
+            for cover_file in os.listdir(book_covers_dir):
+                if book_name.lower() in cover_file.lower() or cover_file.lower() in book_name.lower():
+                    # 找到部分匹配的封面
+                    book_cover = '/data/book-covers/' + cover_file
+                    break
+                else:
+                    import aiImgAli
+                    aiImgAli.client = OpenAI(
+                        # 若没有配置环境变量，请用百炼API Key将下行替换为：api_key="sk-xxx",
+                        api_key="sk-9b5eed7c71134acba5d977faa767c9e9",
+                        base_url="https://dashscope.aliyuncs.com/compatible-mode/v1",
+                    )
+
+                    completion = aiImgAli.client.chat.completions.create(
+                        model="qwen-plus",
+                        # 此处以qwen-plus为例，可按需更换模型名称。模型列表：https://help.aliyun.com/zh/model-studio/getting-started/models
+                        messages=[
+                            {'role': 'system', 'content': aiImgAli.system_prompt},
+                            {'role': 'user', 'content': book_name}],
+                    )
+
+                    # print(completion.model_dump_json())
+                    content = aiImgAli.extract_content(completion)
+                    print("提取的提示词:", content)
+
+                    # 文生图
+                    img_prompt = content
+                    print('----sync call, please wait a moment----')
+
+                    rsp = aiImgAli.ImageSynthesis.call(api_key="sk-9b5eed7c71134acba5d977faa767c9e9",
+                                                       model="wanx2.1-t2i-turbo",
+                                                       prompt=img_prompt,
+                                                       n=1,
+                                                       size='1024*1024')
+                    print('response: %s' % rsp)
+                    if rsp.status_code == HTTPStatus.OK:
+                        # 在 data/book_covers 目录下保存图片
+                        save_dir = './data/book-covers'
+                        os.makedirs(save_dir, exist_ok=True)  # 确保目录存在
+
+                        for result in rsp.output.results:
+                            # 利用url当文件名
+                            # file_name = PurePosixPath(unquote(urlparse(result.url).path)).parts[-1]
+
+                            # 获取图片后缀
+                            url_path = urlparse(result.url).path
+                            file_ext = os.path.splitext(url_path)[-1]
+                            # "书本名' + '.ext '
+                            file_name = book_name + file_ext if file_ext else book_name + ".jpg"
+                            file_path = os.path.join(save_dir, file_name)
+
+                            with open(file_path, 'wb+') as f:
+                                f.write(requests.get(result.url).content)
+                    else:
+                        print('sync_call Failed, status_code: %s, code: %s, message: %s' %
+                              (rsp.status_code, rsp.code, rsp.message))
+
+    # if book_cover is None:
+    #     try:
+    #         # 获取文本内容
+    #         data = request.get_json()
+    #         book_filename = data.get('book_filename', '')
+    #
+    #         if not book_filename:
+    #             return jsonify({'error': '请提供书籍文件名'}), 400
+    #     except Exception as e:
+    #         app.logger.error(f'处理推荐请求时出错: {str(e)}')
+    #         return jsonify({'error': str(e)}), 500
+
+    # 传递封面路径到模板中
+    return render_template('book.html', book_filename=filename, book_cover=book_cover)
 
 
 @app.route('/upload_book', methods=['POST'])
@@ -423,6 +516,36 @@ def get_cover(filename):
     return jsonify({'cover': None})
 
 
+@app.route('/get_book_cover/<filename>')
+def get_book_cover(filename):
+    """获取书籍的自定义封面图片路径（用于背景）"""
+    # 检查data/book-covers目录下是否有匹配的书籍封面
+    book_cover = None
+    book_covers_dir = os.path.join(DATA_FOLDER, 'book-covers')
+    if os.path.exists(book_covers_dir):
+        # 获取文件名（不带扩展名）用于匹配封面
+        book_name = os.path.splitext(filename)[0]
+
+        # 检查可能的封面文件格式
+        possible_extensions = ['.jpg', '.jpeg', '.png', '.gif']
+        for ext in possible_extensions:
+            cover_path = os.path.join(book_covers_dir, book_name + ext)
+            if os.path.exists(cover_path):
+                # 找到封面，使用相对路径
+                book_cover = '/data/book-covers/' + book_name + ext
+                break
+
+        # 如果找不到精确匹配的文件名，尝试部分匹配
+        if not book_cover:
+            for cover_file in os.listdir(book_covers_dir):
+                if book_name.lower() in cover_file.lower() or cover_file.lower() in book_name.lower():
+                    # 找到部分匹配的封面
+                    book_cover = '/data/book-covers/' + cover_file
+                    break
+
+    return jsonify({'cover': book_cover})
+
+
 @app.route('/recommend', methods=['GET', 'POST'])
 def recommend():
     if request.method == 'POST':
@@ -430,44 +553,44 @@ def recommend():
             # 获取文本内容
             data = request.get_json()
             book_filename = data.get('book_filename', '')
-            
+
             if not book_filename:
                 return jsonify({'error': '请提供书籍文件名'}), 400
-            
+
             # 读取reading_contents.json文件
             reading_contents_file = os.path.join(DATA_FOLDER, 'reading_contents.json')
             if not os.path.exists(reading_contents_file):
                 return jsonify({'error': '没有找到阅读记录'}), 404
-                
+
             try:
                 with open(reading_contents_file, 'r', encoding='utf-8') as f:
                     reading_data = json.load(f)
-                    
+
                 # 获取指定书籍的阅读内容
                 book_content = reading_data.get(book_filename, {})
                 if not book_content:
                     return jsonify({'error': '未找到该书籍的阅读记录'}), 404
-                    
+
                 # 获取当前章节内容
                 current_chapter = book_content.get('current_chapter', {})
                 chapter_text = current_chapter.get('text', '')
-                
+
                 if not chapter_text:
                     return jsonify({'error': '当前章节没有内容'}), 400
-                
+
                 # 记录实际使用的文本内容
                 app.logger.info(f'使用以下文本进行音乐推荐:\n{chapter_text[:200]}...')  # 只打印前200个字符
-                
+
                 # 导入AI模块并重新初始化
                 import ai
                 from openai import OpenAI
-                
+
                 # 重新创建OpenAI客户端
                 ai.client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
-                
+
                 # 设置用户提示
                 ai.user_prompt = chapter_text
-                
+
                 # 重新调用AI获取推荐结果
                 ai.response = ai.client.chat.completions.create(
                     model="deepseek-chat",
@@ -480,29 +603,31 @@ def recommend():
                         'type': 'json_object'
                     }
                 )
-                
+
                 # 获取结果
                 result = ai.response.choices[0].message.content
-                
+
                 # 解析JSON结果
                 recommendation = json.loads(result)
-                
+                with open("./data/recommendation.json", 'w') as file:
+                    json.dump(recommendation, file)
+
                 return jsonify(recommendation)
-                
+
             except json.JSONDecodeError:
                 return jsonify({'error': '阅读记录文件格式错误'}), 500
-                
+
         except Exception as e:
             app.logger.error(f'处理推荐请求时出错: {str(e)}')
             return jsonify({'error': str(e)}), 500
-            
-    return render_template('recommend.html', title='BGM推荐')
+
+    return render_template('recommend.html', title='BGM推荐', book_cover=None)
 
 
 @app.route('/analyze', methods=['GET', 'POST'])
 def analyze():
     autoplay = request.args.get('autoplay', 'false').lower() == 'true'
-    return render_template('music_player.html', title="音乐播放器", autoplay=autoplay)
+    return render_template('music_player.html', title="音乐播放器", autoplay=autoplay, book_cover=None)
 
 
 @app.route('/save_reading_content', methods=['POST'])
@@ -750,39 +875,39 @@ def download_music(url, filename, cover_url=None):
         file_path = os.path.join(MUSIC_FOLDER, filename)
         if os.path.exists(file_path):
             app.logger.info(f'音乐文件已存在，直接使用: {file_path}')
-            
+
             # 即使音乐文件存在，也尝试下载封面（如果没有的话）
             if cover_url:
                 cover_filename = os.path.splitext(filename)[0] + '.jpg'  # 使用与音乐相同的文件名，但扩展名为jpg
                 cover_path = os.path.join(MUSIC_FOLDER, cover_filename)
                 if not os.path.exists(cover_path):
                     download_cover(cover_url, cover_filename)
-                
+
             return file_path
-            
+
         # 设置请求头，避免一些服务器的限制
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
-        
+
         # 下载音乐文件
         app.logger.info(f'开始下载音乐文件: {url}')
         response = requests.get(url, stream=True, headers=headers, timeout=30)
         response.raise_for_status()
-        
+
         # 保存音乐文件
         with open(file_path, 'wb') as f:
             for chunk in response.iter_content(chunk_size=8192):
                 if chunk:
                     f.write(chunk)
-        
+
         app.logger.info(f'音乐文件下载完成: {file_path}')
-        
+
         # 下载封面图片（如果有URL）
         if cover_url:
             cover_filename = os.path.splitext(filename)[0] + '.jpg'  # 使用与音乐相同的文件名，但扩展名为jpg
             download_cover(cover_url, cover_filename)
-            
+
         return file_path
     except Exception as e:
         app.logger.error(f'下载音乐文件时出错: {str(e)}')
@@ -795,29 +920,29 @@ def download_cover(url, filename):
         if not url:
             app.logger.warning(f'未提供封面URL，跳过下载')
             return None
-            
+
         # 检查文件是否已存在
         file_path = os.path.join(MUSIC_FOLDER, filename)
         if os.path.exists(file_path):
             app.logger.info(f'封面图片已存在，直接使用: {file_path}')
             return file_path
-            
+
         # 设置请求头
         headers = {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36'
         }
-        
+
         # 下载封面图片
         app.logger.info(f'开始下载封面图片: {url}')
         response = requests.get(url, stream=True, headers=headers, timeout=30)
         response.raise_for_status()
-        
+
         # 保存封面图片
         with open(file_path, 'wb') as f:
             for chunk in response.iter_content(chunk_size=8192):
                 if chunk:
                     f.write(chunk)
-                    
+
         app.logger.info(f'封面图片下载完成: {file_path}')
         return file_path
     except Exception as e:
@@ -833,14 +958,14 @@ def search_music():
         if not name:
             app.logger.error('未提供搜索关键词')
             return jsonify({'error': '请输入歌曲名称'}), 400
-            
+
         # 记录请求信息
         app.logger.info(f'收到音乐搜索请求: {name}')
-            
+
         # 调用新的API
         api_url = f'https://wmkxz.cn/api/qqyy?msg={quote(name)}&n=1&apikey=abe6e9be099f3f04ff590ab3a917c111'
         app.logger.info(f'调用音乐搜索API: {api_url}')
-        
+
         try:
             response = requests.get(api_url, timeout=10)
             response.raise_for_status()  # 确保响应状态码为200
@@ -852,30 +977,30 @@ def search_music():
         except ValueError as e:
             app.logger.error(f'解析API响应JSON失败: {str(e)}')
             return jsonify({'error': '服务返回的数据格式有误'}), 500
-        
+
         if data.get('code') == 200 and data.get('url'):
             try:
                 # 生成文件名 (使用安全的文件名)
                 filename = f"{data.get('name', '未知歌曲')}_{data.get('singer', '未知歌手')}.mp3"
                 filename = "".join(c for c in filename if c.isalnum() or c in (' ', '-', '_', '.'))
                 filename = filename.replace(' ', '_')  # 空格替换为下划线
-                
+
                 # 获取封面URL
                 cover_url = data.get('cover', '')
-                
+
                 # 下载音乐文件和封面
                 app.logger.info(f'准备下载音乐文件: {data["url"]}')
                 file_path = download_music(data["url"], filename, cover_url)
-                
+
                 if file_path:
                     app.logger.info(f'音乐文件下载成功: {file_path}')
-                    
+
                     # 构建封面文件路径（如果有的话）
                     cover_path = ''
                     if cover_url:
                         cover_filename = os.path.splitext(filename)[0] + '.jpg'
                         cover_path = f'/data/music/{cover_filename}'
-                    
+
                     # 返回本地文件路径
                     result = [{
                         'id': filename,
@@ -900,10 +1025,10 @@ def search_music():
                 error_msg = data.get('msg', '未找到相关音乐')
             else:
                 error_msg = '搜索失败，API返回无效响应'
-                
+
             app.logger.error(f'API返回错误: {data}')
             return jsonify({'error': error_msg}), 404
-            
+
     except Exception as e:
         app.logger.error(f'搜索音乐时出错: {str(e)}')
         return jsonify({'error': '服务器内部错误'}), 500
@@ -919,6 +1044,17 @@ def serve_music(filename):
         return jsonify({'error': '文件不存在'}), 404
 
 
+@app.route('/data/book-covers/<filename>')
+def serve_book_cover(filename):
+    """提供书籍封面图片访问"""
+    try:
+        book_covers_dir = os.path.join(DATA_FOLDER, 'book-covers')
+        return send_from_directory(book_covers_dir, filename)
+    except Exception as e:
+        app.logger.error(f'访问书籍封面图片时出错: {str(e)}')
+        return jsonify({'error': '封面图片不存在'}), 404
+
+
 @app.route('/api/local_music')
 def get_local_music():
     """获取音乐文件夹下的所有音乐文件"""
@@ -928,17 +1064,17 @@ def get_local_music():
             if filename.lower().endswith(('.mp3', '.wav', '.ogg', '.m4a')):
                 file_path = os.path.join(MUSIC_FOLDER, filename)
                 file_stat = os.stat(file_path)
-                
+
                 # 尝试从文件名解析歌曲信息
                 name_parts = os.path.splitext(filename)[0].split('_')
                 song_name = name_parts[0] if len(name_parts) > 0 else filename
                 artist = name_parts[1] if len(name_parts) > 1 else "未知歌手"
-                
+
                 # 检查是否存在同名的封面图片
                 cover_filename = os.path.splitext(filename)[0] + '.jpg'
                 cover_path = os.path.join(MUSIC_FOLDER, cover_filename)
                 pic_url = f'/data/music/{cover_filename}' if os.path.exists(cover_path) else ""
-                
+
                 music_files.append({
                     'id': filename,
                     'name': song_name,
@@ -950,10 +1086,10 @@ def get_local_music():
                     'modified': file_stat.st_mtime,
                     'type': 'local'
                 })
-        
+
         # 按修改时间排序，最新的在前面
         music_files.sort(key=lambda x: x['modified'], reverse=True)
-        
+
         return jsonify(music_files)
     except Exception as e:
         app.logger.error(f'获取本地音乐列表时出错: {str(e)}')
@@ -961,4 +1097,6 @@ def get_local_music():
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    # server = pywsgi.WSGIServer(('127.0.0.1', 5000), app)
+    # server.serve_forever()
+    app.run()

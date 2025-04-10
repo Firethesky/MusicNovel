@@ -74,8 +74,10 @@
     <button onclick="recommendMusic()" id="recommend-music-btn">推荐音乐</button>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>
+<!--<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.1.5/jszip.min.js"></script>-->
+<script src="../static/js/jszip.min.js"></script>
+<script src="../static/js/epub.js"></script>
+<!--<script src="https://cdn.jsdelivr.net/npm/epubjs/dist/epub.min.js"></script>-->
 <script>
     let book;
     let rendition;
@@ -411,19 +413,6 @@
         });
     }
 
-    // 保存夜间模式状态
-    function saveNightModeState() {
-        const bookFilename = "{{ book_filename }}";
-        try {
-            const nightModeStates = JSON.parse(localStorage.getItem('night_mode_states') || '{}');
-            nightModeStates[bookFilename] = isNightMode;
-            localStorage.setItem('night_mode_states', JSON.stringify(nightModeStates));
-            console.log(`Night mode state saved for ${bookFilename}:`, isNightMode);
-        } catch (e) {
-            console.error('Error saving night mode state:', e);
-        }
-    }
-
     // 获取夜间模式状态
     function getNightModeState() {
         const bookFilename = "{{ book_filename }}";
@@ -662,7 +651,6 @@
             const currentLocation = rendition.currentLocation();
             if (currentLocation && currentLocation.start) {
                 saveReadingProgress(currentLocation.start.cfi);
-                saveNightModeState();
             }
         }
         // 清理实例和事件监听器
@@ -690,9 +678,9 @@
 
     // 推荐音乐函数
     async function recommendMusic() {
-        console.log("开始推荐音乐, 请稍等10s左右")
         try {
             // 获取当前书籍文件名
+            console.log("开始推荐音乐, 请稍等10s左右");
             const bookFilename = "{{ book_filename }}";
             
             // 调用AI推荐接口
@@ -708,9 +696,11 @@
                 throw new Error('推荐请求失败');
             }
             
+            console.log("等待推荐结果");
             const data = await response.json();
             
             // 处理推荐结果
+            console.log("处理推荐音乐");
             if (data.music && data.music.length > 0) {
                 // 下载所有推荐的音乐
                 const downloadAllMusic = async () => {

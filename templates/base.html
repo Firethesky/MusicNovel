@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <title>{{ title if title else "文音共鸣" }}</title>
   <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+  <script>
+    // 设置全局变量来存储当前背景图片URL
+    window.currentBookCover = "{{ book_cover if book_cover else '' }}";
+  </script>
   <style>
     /* 全局重置 */
     * {
@@ -26,11 +30,32 @@
     /* ======= 两侧背景 ======= */
     .side {
       flex: 1;
-      background-image: url('/static/images/bg.png');
-      background-size: cover;
-      background-position: center;
       position: relative;
       z-index: 1;
+      overflow: hidden; /* 确保内部元素不会溢出 */
+    }
+    
+    .side-bg {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-image: url('{{ book_cover if book_cover else "/static/images/bg.png" }}');
+      background-size: cover; /* 让图片覆盖整个容器 */
+      background-repeat: no-repeat; /* 防止图片重复平铺 */
+      opacity: 1;
+      transition: opacity 0.5s ease; /* 添加透明度过渡动画 */
+    }
+    
+    /* 左侧背景 - 显示图片中间偏左部分 */
+    .side:first-of-type .side-bg {
+      background-position: 20% center; /* 从中间偏左的20%位置显示 */
+    }
+    
+    /* 右侧背景 - 显示图片中间偏右部分 */
+    .side:last-of-type .side-bg {
+      background-position: 80% center; /* 从中间偏右的80%位置显示 */
     }
 
     /* ======= 中间主内容 ======= */
@@ -118,6 +143,7 @@
   <div class="container">
     <!-- 左侧背景 -->
     <div class="side">
+      <div class="side-bg"></div>
     </div>
 
     <!-- 中间主要内容 -->
@@ -146,7 +172,9 @@
     </div>
 
     <!-- 右侧背景 -->
-    <div class="side"></div>
+    <div class="side">
+      <div class="side-bg"></div>
+    </div>
   </div>
 
   <!-- 全局播放控制栏 -->
@@ -612,32 +640,6 @@
       }
     });
     
-    // 封装加载封面的函数
-    function loadBookCovers() {
-        const covers = document.querySelectorAll('.book-cover img[data-filename]');
-        covers.forEach(async function(img) {
-            const filename = img.getAttribute('data-filename');
-            try {
-                const response = await fetch('/get_cover/' + filename);
-                const data = await response.json();
-                if (data.cover) {
-                    img.src = data.cover;
-                    img.style.display = 'block';
-                    img.previousElementSibling.style.display = 'none';
-                } else {
-                    img.src = '/static/book-cover.png';
-                    img.style.display = 'block';
-                    img.previousElementSibling.style.display = 'none';
-                }
-            } catch (error) {
-                console.error('Error loading cover for', filename, error);
-                img.src = '/static/book-cover.png';
-                img.style.display = 'block';
-                img.previousElementSibling.style.display = 'none';
-            }
-        });
-    }
-
     // 执行动态加载内容中的脚本
     function executeScripts(element) {
         // 获取所有script标签
@@ -751,6 +753,221 @@
                 bindNavEvents();
                 // 初始化页面内容
                 initializePageContent();
+                
+                // 检查是否存在book_cover元素
+                const metaTag = document.querySelector('#dynamic-content meta[name="book-cover"]');
+                if (metaTag) {
+                    const coverUrl = metaTag.getAttribute('content');
+                    if (coverUrl) {
+                        // 更新背景图片
+                        const sideElements = document.querySelectorAll('.side');
+                        sideElements.forEach((el, index) => {
+                            // 创建新的背景层
+                            const newBg = document.createElement('div');
+                            newBg.className = 'side-bg';
+                            newBg.style.backgroundImage = "url('" + coverUrl + "')";
+                            newBg.style.backgroundSize = "cover";
+                            newBg.style.backgroundRepeat = "no-repeat";
+                            
+                            // 设置不同的背景位置
+                            if (index === 0) { // 左侧
+                                newBg.style.backgroundPosition = "20% center";
+                            } else { // 右侧
+                                newBg.style.backgroundPosition = "80% center";
+                            }
+                            
+                            // 初始设置为透明
+                            newBg.style.opacity = '0';
+                            
+                            // 添加到DOM
+                            el.appendChild(newBg);
+                            
+                            // 设置旧背景淡出
+                            const oldBgs = el.querySelectorAll('.side-bg');
+                            if (oldBgs.length > 1) {
+                                oldBgs[0].style.opacity = '0';
+                                
+                                // 延迟显示新背景
+                                setTimeout(() => {
+                                    // 淡入新背景
+                                    newBg.style.opacity = '1';
+                                    
+                                    // 移除旧背景
+                                    setTimeout(() => {
+                                        if (oldBgs[0] && oldBgs[0].parentNode) {
+                                            oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                        }
+                                    }, 500);
+                                }, 50);
+                            } else {
+                                // 如果没有旧背景，直接显示新背景
+                                setTimeout(() => {
+                                    newBg.style.opacity = '1';
+                                }, 50);
+                            }
+                        });
+                        console.log('背景图片已更新为:', coverUrl);
+                    }
+                } else if (url.includes('/book/')) {
+                    // 尝试从URL推断是否是书籍页面
+                    const bookFilename = url.split('/').pop();
+                    
+                    // 检查是否有对应的book_cover
+                    $.ajax({
+                        url: '/get_book_cover/' + bookFilename,
+                        type: 'GET',
+                        success: function(data) {
+                            if (data && data.cover) {
+                                // 更新背景图片
+                                const sideElements = document.querySelectorAll('.side');
+                                sideElements.forEach((el, index) => {
+                                    // 创建新的背景层
+                                    const newBg = document.createElement('div');
+                                    newBg.className = 'side-bg';
+                                    newBg.style.backgroundImage = "url('" + data.cover + "')";
+                                    newBg.style.backgroundSize = "cover";
+                                    newBg.style.backgroundRepeat = "no-repeat";
+                                    
+                                    // 设置不同的背景位置
+                                    if (index === 0) { // 左侧
+                                        newBg.style.backgroundPosition = "20% center";
+                                    } else { // 右侧
+                                        newBg.style.backgroundPosition = "80% center";
+                                    }
+                                    
+                                    // 初始设置为透明
+                                    newBg.style.opacity = '0';
+                                    
+                                    // 添加到DOM
+                                    el.appendChild(newBg);
+                                    
+                                    // 设置旧背景淡出
+                                    const oldBgs = el.querySelectorAll('.side-bg');
+                                    if (oldBgs.length > 1) {
+                                        oldBgs[0].style.opacity = '0';
+                                        
+                                        // 延迟显示新背景
+                                        setTimeout(() => {
+                                            // 淡入新背景
+                                            newBg.style.opacity = '1';
+                                            
+                                            // 移除旧背景
+                                            setTimeout(() => {
+                                                if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                    oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                }
+                                            }, 500);
+                                        }, 50);
+                                    } else {
+                                        // 如果没有旧背景，直接显示新背景
+                                        setTimeout(() => {
+                                            newBg.style.opacity = '1';
+                                        }, 50);
+                                    }
+                                });
+                                console.log('通过API获取到背景图片:', data.cover);
+                            } else {
+                                // 恢复默认背景
+                                const sideElements = document.querySelectorAll('.side');
+                                sideElements.forEach((el, index) => {
+                                    // 创建新的背景层
+                                    const newBg = document.createElement('div');
+                                    newBg.className = 'side-bg';
+                                    newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                                    newBg.style.backgroundSize = "cover";
+                                    newBg.style.backgroundRepeat = "no-repeat";
+                                    
+                                    // 设置不同的背景位置
+                                    if (index === 0) { // 左侧
+                                        newBg.style.backgroundPosition = "20% center";
+                                    } else { // 右侧
+                                        newBg.style.backgroundPosition = "80% center";
+                                    }
+                                    
+                                    // 初始设置为透明
+                                    newBg.style.opacity = '0';
+                                    
+                                    // 添加到DOM
+                                    el.appendChild(newBg);
+                                    
+                                    // 设置旧背景淡出
+                                    const oldBgs = el.querySelectorAll('.side-bg');
+                                    if (oldBgs.length > 1) {
+                                        oldBgs[0].style.opacity = '0';
+                                        
+                                        // 延迟显示新背景
+                                        setTimeout(() => {
+                                            // 淡入新背景
+                                            newBg.style.opacity = '1';
+                                            
+                                            // 移除旧背景
+                                            setTimeout(() => {
+                                                if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                    oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                }
+                                            }, 500);
+                                        }, 50);
+                                    } else {
+                                        // 如果没有旧背景，直接显示新背景
+                                        setTimeout(() => {
+                                            newBg.style.opacity = '1';
+                                        }, 50);
+                                    }
+                                });
+                                console.log('未找到背景图片，恢复默认背景');
+                            }
+                        }
+                    });
+                } else {
+                    // 恢复默认背景
+                    const sideElements = document.querySelectorAll('.side');
+                    sideElements.forEach((el, index) => {
+                        // 创建新的背景层
+                        const newBg = document.createElement('div');
+                        newBg.className = 'side-bg';
+                        newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                        newBg.style.backgroundSize = "cover";
+                        newBg.style.backgroundRepeat = "no-repeat";
+                        
+                        // 设置不同的背景位置
+                        if (index === 0) { // 左侧
+                            newBg.style.backgroundPosition = "20% center";
+                        } else { // 右侧
+                            newBg.style.backgroundPosition = "80% center";
+                        }
+                        
+                        // 初始设置为透明
+                        newBg.style.opacity = '0';
+                        
+                        // 添加到DOM
+                        el.appendChild(newBg);
+                        
+                        // 设置旧背景淡出
+                        const oldBgs = el.querySelectorAll('.side-bg');
+                        if (oldBgs.length > 1) {
+                            oldBgs[0].style.opacity = '0';
+                            
+                            // 延迟显示新背景
+                            setTimeout(() => {
+                                // 淡入新背景
+                                newBg.style.opacity = '1';
+                                
+                                // 移除旧背景
+                                setTimeout(() => {
+                                    if (oldBgs[0] && oldBgs[0].parentNode) {
+                                        oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                    }
+                                }, 500);
+                            }, 50);
+                        } else {
+                            // 如果没有旧背景，直接显示新背景
+                            setTimeout(() => {
+                                newBg.style.opacity = '1';
+                            }, 50);
+                        }
+                    });
+                    console.log('非书籍页面，恢复默认背景');
+                }
             },
             error: function() {
                 alert('加载内容失败，请重试');
@@ -827,6 +1044,221 @@
                     Promise.all(imagePromises).then(() => {
                         bindNavEvents();
                         initializePageContent();
+                        
+                        // 检查是否存在book_cover元素
+                        const metaTag = document.querySelector('#dynamic-content meta[name="book-cover"]');
+                        if (metaTag) {
+                            const coverUrl = metaTag.getAttribute('content');
+                            if (coverUrl) {
+                                // 更新背景图片
+                                const sideElements = document.querySelectorAll('.side');
+                                sideElements.forEach((el, index) => {
+                                    // 创建新的背景层
+                                    const newBg = document.createElement('div');
+                                    newBg.className = 'side-bg';
+                                    newBg.style.backgroundImage = "url('" + coverUrl + "')";
+                                    newBg.style.backgroundSize = "cover";
+                                    newBg.style.backgroundRepeat = "no-repeat";
+                                    
+                                    // 设置不同的背景位置
+                                    if (index === 0) { // 左侧
+                                        newBg.style.backgroundPosition = "20% center";
+                                    } else { // 右侧
+                                        newBg.style.backgroundPosition = "80% center";
+                                    }
+                                    
+                                    // 初始设置为透明
+                                    newBg.style.opacity = '0';
+                                    
+                                    // 添加到DOM
+                                    el.appendChild(newBg);
+                                    
+                                    // 设置旧背景淡出
+                                    const oldBgs = el.querySelectorAll('.side-bg');
+                                    if (oldBgs.length > 1) {
+                                        oldBgs[0].style.opacity = '0';
+                                        
+                                        // 延迟显示新背景
+                                        setTimeout(() => {
+                                            // 淡入新背景
+                                            newBg.style.opacity = '1';
+                                            
+                                            // 移除旧背景
+                                            setTimeout(() => {
+                                                if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                    oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                }
+                                            }, 500);
+                                        }, 50);
+                                    } else {
+                                        // 如果没有旧背景，直接显示新背景
+                                        setTimeout(() => {
+                                            newBg.style.opacity = '1';
+                                        }, 50);
+                                    }
+                                });
+                                console.log('背景图片已更新为:', coverUrl);
+                            }
+                        } else if (url.includes('/book/')) {
+                            // 尝试从URL推断是否是书籍页面
+                            const bookFilename = url.split('/').pop();
+                            
+                            // 检查是否有对应的book_cover
+                            $.ajax({
+                                url: '/get_book_cover/' + bookFilename,
+                                type: 'GET',
+                                success: function(data) {
+                                    if (data && data.cover) {
+                                        // 更新背景图片
+                                        const sideElements = document.querySelectorAll('.side');
+                                        sideElements.forEach((el, index) => {
+                                            // 创建新的背景层
+                                            const newBg = document.createElement('div');
+                                            newBg.className = 'side-bg';
+                                            newBg.style.backgroundImage = "url('" + data.cover + "')";
+                                            newBg.style.backgroundSize = "cover";
+                                            newBg.style.backgroundRepeat = "no-repeat";
+                                            
+                                            // 设置不同的背景位置
+                                            if (index === 0) { // 左侧
+                                                newBg.style.backgroundPosition = "20% center";
+                                            } else { // 右侧
+                                                newBg.style.backgroundPosition = "80% center";
+                                            }
+                                            
+                                            // 初始设置为透明
+                                            newBg.style.opacity = '0';
+                                            
+                                            // 添加到DOM
+                                            el.appendChild(newBg);
+                                            
+                                            // 设置旧背景淡出
+                                            const oldBgs = el.querySelectorAll('.side-bg');
+                                            if (oldBgs.length > 1) {
+                                                oldBgs[0].style.opacity = '0';
+                                                
+                                                // 延迟显示新背景
+                                                setTimeout(() => {
+                                                    // 淡入新背景
+                                                    newBg.style.opacity = '1';
+                                                    
+                                                    // 移除旧背景
+                                                    setTimeout(() => {
+                                                        if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                            oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                        }
+                                                    }, 500);
+                                                }, 50);
+                                            } else {
+                                                // 如果没有旧背景，直接显示新背景
+                                                setTimeout(() => {
+                                                    newBg.style.opacity = '1';
+                                                }, 50);
+                                            }
+                                        });
+                                        console.log('通过API获取到背景图片:', data.cover);
+                                    } else {
+                                        // 恢复默认背景
+                                        const sideElements = document.querySelectorAll('.side');
+                                        sideElements.forEach((el, index) => {
+                                            // 创建新的背景层
+                                            const newBg = document.createElement('div');
+                                            newBg.className = 'side-bg';
+                                            newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                                            newBg.style.backgroundSize = "cover";
+                                            newBg.style.backgroundRepeat = "no-repeat";
+                                            
+                                            // 设置不同的背景位置
+                                            if (index === 0) { // 左侧
+                                                newBg.style.backgroundPosition = "20% center";
+                                            } else { // 右侧
+                                                newBg.style.backgroundPosition = "80% center";
+                                            }
+                                            
+                                            // 初始设置为透明
+                                            newBg.style.opacity = '0';
+                                            
+                                            // 添加到DOM
+                                            el.appendChild(newBg);
+                                            
+                                            // 设置旧背景淡出
+                                            const oldBgs = el.querySelectorAll('.side-bg');
+                                            if (oldBgs.length > 1) {
+                                                oldBgs[0].style.opacity = '0';
+                                                
+                                                // 延迟显示新背景
+                                                setTimeout(() => {
+                                                    // 淡入新背景
+                                                    newBg.style.opacity = '1';
+                                                    
+                                                    // 移除旧背景
+                                                    setTimeout(() => {
+                                                        if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                            oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                        }
+                                                    }, 500);
+                                                }, 50);
+                                            } else {
+                                                // 如果没有旧背景，直接显示新背景
+                                                setTimeout(() => {
+                                                    newBg.style.opacity = '1';
+                                                }, 50);
+                                            }
+                                        });
+                                        console.log('未找到背景图片，恢复默认背景');
+                                    }
+                                }
+                            });
+                        } else {
+                            // 恢复默认背景
+                            const sideElements = document.querySelectorAll('.side');
+                            sideElements.forEach((el, index) => {
+                                // 创建新的背景层
+                                const newBg = document.createElement('div');
+                                newBg.className = 'side-bg';
+                                newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                                newBg.style.backgroundSize = "cover";
+                                newBg.style.backgroundRepeat = "no-repeat";
+                                
+                                // 设置不同的背景位置
+                                if (index === 0) { // 左侧
+                                    newBg.style.backgroundPosition = "20% center";
+                                } else { // 右侧
+                                    newBg.style.backgroundPosition = "80% center";
+                                }
+                                
+                                // 初始设置为透明
+                                newBg.style.opacity = '0';
+                                
+                                // 添加到DOM
+                                el.appendChild(newBg);
+                                
+                                // 设置旧背景淡出
+                                const oldBgs = el.querySelectorAll('.side-bg');
+                                if (oldBgs.length > 1) {
+                                    oldBgs[0].style.opacity = '0';
+                                    
+                                    // 延迟显示新背景
+                                    setTimeout(() => {
+                                        // 淡入新背景
+                                        newBg.style.opacity = '1';
+                                        
+                                        // 移除旧背景
+                                        setTimeout(() => {
+                                            if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                            }
+                                        }, 500);
+                                    }, 50);
+                                } else {
+                                    // 如果没有旧背景，直接显示新背景
+                                    setTimeout(() => {
+                                        newBg.style.opacity = '1';
+                                    }, 50);
+                                }
+                            });
+                            console.log('非书籍页面，恢复默认背景');
+                        }
                     });
                 }, 100);
             },
@@ -854,6 +1286,221 @@
                 bindNavEvents();
                 // 初始化页面内容
                 initializePageContent();
+                
+                // 检查是否存在book_cover元素
+                const metaTag = document.querySelector('#dynamic-content meta[name="book-cover"]');
+                if (metaTag) {
+                    const coverUrl = metaTag.getAttribute('content');
+                    if (coverUrl) {
+                        // 更新背景图片
+                        const sideElements = document.querySelectorAll('.side');
+                        sideElements.forEach((el, index) => {
+                            // 创建新的背景层
+                            const newBg = document.createElement('div');
+                            newBg.className = 'side-bg';
+                            newBg.style.backgroundImage = "url('" + coverUrl + "')";
+                            newBg.style.backgroundSize = "cover";
+                            newBg.style.backgroundRepeat = "no-repeat";
+                            
+                            // 设置不同的背景位置
+                            if (index === 0) { // 左侧
+                                newBg.style.backgroundPosition = "20% center";
+                            } else { // 右侧
+                                newBg.style.backgroundPosition = "80% center";
+                            }
+                            
+                            // 初始设置为透明
+                            newBg.style.opacity = '0';
+                            
+                            // 添加到DOM
+                            el.appendChild(newBg);
+                            
+                            // 设置旧背景淡出
+                            const oldBgs = el.querySelectorAll('.side-bg');
+                            if (oldBgs.length > 1) {
+                                oldBgs[0].style.opacity = '0';
+                                
+                                // 延迟显示新背景
+                                setTimeout(() => {
+                                    // 淡入新背景
+                                    newBg.style.opacity = '1';
+                                    
+                                    // 移除旧背景
+                                    setTimeout(() => {
+                                        if (oldBgs[0] && oldBgs[0].parentNode) {
+                                            oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                        }
+                                    }, 500);
+                                }, 50);
+                            } else {
+                                // 如果没有旧背景，直接显示新背景
+                                setTimeout(() => {
+                                    newBg.style.opacity = '1';
+                                }, 50);
+                            }
+                        });
+                        console.log('背景图片已更新为:', coverUrl);
+                    }
+                } else if (window.location.pathname.includes('/book/')) {
+                    // 尝试从URL推断是否是书籍页面
+                    const bookFilename = window.location.pathname.split('/').pop();
+                    
+                    // 检查是否有对应的book_cover
+                    $.ajax({
+                        url: '/get_book_cover/' + bookFilename,
+                        type: 'GET',
+                        success: function(data) {
+                            if (data && data.cover) {
+                                // 更新背景图片
+                                const sideElements = document.querySelectorAll('.side');
+                                sideElements.forEach((el, index) => {
+                                    // 创建新的背景层
+                                    const newBg = document.createElement('div');
+                                    newBg.className = 'side-bg';
+                                    newBg.style.backgroundImage = "url('" + data.cover + "')";
+                                    newBg.style.backgroundSize = "cover";
+                                    newBg.style.backgroundRepeat = "no-repeat";
+                                    
+                                    // 设置不同的背景位置
+                                    if (index === 0) { // 左侧
+                                        newBg.style.backgroundPosition = "20% center";
+                                    } else { // 右侧
+                                        newBg.style.backgroundPosition = "80% center";
+                                    }
+                                    
+                                    // 初始设置为透明
+                                    newBg.style.opacity = '0';
+                                    
+                                    // 添加到DOM
+                                    el.appendChild(newBg);
+                                    
+                                    // 设置旧背景淡出
+                                    const oldBgs = el.querySelectorAll('.side-bg');
+                                    if (oldBgs.length > 1) {
+                                        oldBgs[0].style.opacity = '0';
+                                        
+                                        // 延迟显示新背景
+                                        setTimeout(() => {
+                                            // 淡入新背景
+                                            newBg.style.opacity = '1';
+                                            
+                                            // 移除旧背景
+                                            setTimeout(() => {
+                                                if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                    oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                }
+                                            }, 500);
+                                        }, 50);
+                                    } else {
+                                        // 如果没有旧背景，直接显示新背景
+                                        setTimeout(() => {
+                                            newBg.style.opacity = '1';
+                                        }, 50);
+                                    }
+                                });
+                                console.log('通过API获取到背景图片:', data.cover);
+                            } else {
+                                // 恢复默认背景
+                                const sideElements = document.querySelectorAll('.side');
+                                sideElements.forEach((el, index) => {
+                                    // 创建新的背景层
+                                    const newBg = document.createElement('div');
+                                    newBg.className = 'side-bg';
+                                    newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                                    newBg.style.backgroundSize = "cover";
+                                    newBg.style.backgroundRepeat = "no-repeat";
+                                    
+                                    // 设置不同的背景位置
+                                    if (index === 0) { // 左侧
+                                        newBg.style.backgroundPosition = "20% center";
+                                    } else { // 右侧
+                                        newBg.style.backgroundPosition = "80% center";
+                                    }
+                                    
+                                    // 初始设置为透明
+                                    newBg.style.opacity = '0';
+                                    
+                                    // 添加到DOM
+                                    el.appendChild(newBg);
+                                    
+                                    // 设置旧背景淡出
+                                    const oldBgs = el.querySelectorAll('.side-bg');
+                                    if (oldBgs.length > 1) {
+                                        oldBgs[0].style.opacity = '0';
+                                        
+                                        // 延迟显示新背景
+                                        setTimeout(() => {
+                                            // 淡入新背景
+                                            newBg.style.opacity = '1';
+                                            
+                                            // 移除旧背景
+                                            setTimeout(() => {
+                                                if (oldBgs[0] && oldBgs[0].parentNode) {
+                                                    oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                                }
+                                            }, 500);
+                                        }, 50);
+                                    } else {
+                                        // 如果没有旧背景，直接显示新背景
+                                        setTimeout(() => {
+                                            newBg.style.opacity = '1';
+                                        }, 50);
+                                    }
+                                });
+                                console.log('未找到背景图片，恢复默认背景');
+                            }
+                        }
+                    });
+                } else {
+                    // 恢复默认背景
+                    const sideElements = document.querySelectorAll('.side');
+                    sideElements.forEach((el, index) => {
+                        // 创建新的背景层
+                        const newBg = document.createElement('div');
+                        newBg.className = 'side-bg';
+                        newBg.style.backgroundImage = "url('/static/images/bg.png')";
+                        newBg.style.backgroundSize = "cover";
+                        newBg.style.backgroundRepeat = "no-repeat";
+                        
+                        // 设置不同的背景位置
+                        if (index === 0) { // 左侧
+                            newBg.style.backgroundPosition = "20% center";
+                        } else { // 右侧
+                            newBg.style.backgroundPosition = "80% center";
+                        }
+                        
+                        // 初始设置为透明
+                        newBg.style.opacity = '0';
+                        
+                        // 添加到DOM
+                        el.appendChild(newBg);
+                        
+                        // 设置旧背景淡出
+                        const oldBgs = el.querySelectorAll('.side-bg');
+                        if (oldBgs.length > 1) {
+                            oldBgs[0].style.opacity = '0';
+                            
+                            // 延迟显示新背景
+                            setTimeout(() => {
+                                // 淡入新背景
+                                newBg.style.opacity = '1';
+                                
+                                // 移除旧背景
+                                setTimeout(() => {
+                                    if (oldBgs[0] && oldBgs[0].parentNode) {
+                                        oldBgs[0].parentNode.removeChild(oldBgs[0]);
+                                    }
+                                }, 500);
+                            }, 50);
+                        } else {
+                            // 如果没有旧背景，直接显示新背景
+                            setTimeout(() => {
+                                newBg.style.opacity = '1';
+                            }, 50);
+                        }
+                    });
+                    console.log('非书籍页面，恢复默认背景');
+                }
             },
             error: function() {
                 alert('加载内容失败，请重试');
@@ -867,6 +1514,32 @@
         // 初始化页面内容
         initializePageContent();
     });
+
+    // 封装加载封面的函数
+    function loadBookCovers() {
+        const covers = document.querySelectorAll('.book-cover img[data-filename]');
+        covers.forEach(async function(img) {
+            const filename = img.getAttribute('data-filename');
+            try {
+                const response = await fetch('/get_cover/' + filename);
+                const data = await response.json();
+                if (data.cover) {
+                    img.src = data.cover;
+                    img.style.display = 'block';
+                    img.previousElementSibling.style.display = 'none';
+                } else {
+                    img.src = '/static/book-cover.png';
+                    img.style.display = 'block';
+                    img.previousElementSibling.style.display = 'none';
+                }
+            } catch (error) {
+                console.error('Error loading cover for', filename, error);
+                img.src = '/static/book-cover.png';
+                img.style.display = 'block';
+                img.previousElementSibling.style.display = 'none';
+            }
+        });
+    }
   </script>
   
   <style>

@@ -2,7 +2,7 @@ import json
 
 from openai import OpenAI
 
-client = OpenAI(api_key="sk-a5cd337a4ba0408a8e4c3901f92e9604", base_url="https://api.deepseek.com")
+client = OpenAI(api_key="#", base_url="https://api.deepseek.com")
 
 system_prompt = """
 你是一名资深影视配乐分析师, 需要对用户给你的文本并按照剧情顺序分析3或更多首合适的配乐(最好是纯音乐, 就是没有歌词的那种), 然后以json格式返回.   
@@ -15,7 +15,7 @@ system_prompt = """
          "文学意象解码（关键隐喻对应的乐器映射）".
 
 
-输出的 JSON 需遵守以下的格式：
+输出的 JSON 需遵守以下的格式(语言为中文)：
 {
   "analysis": {
     "keywords": "<关键词>",
@@ -45,17 +45,17 @@ system_prompt = """
 
 user_prompt = """"""
 
-response = client.chat.completions.create(
-    model="deepseek-chat",
-    messages=[
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": user_prompt},
-    ],
-    stream=False,
-    response_format={
-        'type': 'json_object'
-    }
-)
+if __name__ == "__main__":
+    response = client.chat.completions.create(
+        model="deepseek-chat",
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        stream=False,
+        response_format={
+            'type': 'json_object'
+        }
+    )
 
-print(json.loads(response.choices[0].message.content))
-
+    print(json.loads(response.choices[0].message.content))

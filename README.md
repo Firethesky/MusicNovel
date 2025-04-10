@@ -7,25 +7,28 @@
 ```
 musicWeb/
 ├── app.py                 # Flask主程序，包含所有路由和核心逻辑
-├── static/               # 静态文件目录
-│   ├── images/          # 图片资源
-│   │   └── bg.png      # 背景图片
-│   ├── fictions/       # 暂存小说文件
-│   ├── models/         # 存放分心音乐的模型
-│   ├── css/            # CSS样式文件（待添加）
-│   └── js/             # JavaScript文件（待添加）
-├── templates/           # HTML模板目录
-│   ├── base.html       # 基础模板，包含公共布局
-│   ├── home.html       # 首页模板
-│   ├── bookshelf.html  # 书架页面模板
-│   ├── book.html       # 电子书阅读页面模板
-│   ├── analyze.html    # 音乐情感分析页面模板
-│   ├── analyze_result.html  # 分析结果页面模板
-│   ├── recommend.html      # BGM推荐页面模板
-│   └── recommend_result.html # 推荐结果页面模板
-├── uploads/            # 上传文件存储目录
-│   └── *.epub         # 上传的电子书文件
-└── requirements.txt    # 项目依赖列表
+├── ai.py                  # AI音乐推荐模块
+├── static/                # 静态文件目录
+│   ├── images/           # 图片资源
+│   │   └── bg.png       # 背景图片
+│   ├── css/             # CSS样式文件
+│   └── js/              # JavaScript文件
+├── templates/            # HTML模板目录
+│   ├── base.html        # 基础模板，包含公共布局
+│   ├── home.html        # 首页模板
+│   ├── bookshelf.html   # 书架页面模板
+│   ├── book.html        # 电子书阅读页面模板
+│   ├── music_player.html # 音乐播放器页面模板
+│   └── recommend.html   # BGM推荐页面模板
+├── uploads/              # 上传文件存储目录
+│   └── *.epub           # 上传的电子书文件
+├── data/                 # 数据存储目录
+│   ├── music/           # 音乐文件存储目录
+│   ├── reading_contents.json # 阅读内容数据
+│   └── reading_context.json  # 阅读上下文数据
+├── .gitignore            # Git忽略文件
+├── requirements.txt      # 项目依赖列表
+└── README.md             # 项目说明文档
 ```
 
 ## 功能特点
@@ -51,13 +54,18 @@ musicWeb/
   - ebooklib (EPUB处理)
   - BeautifulSoup4 (HTML解析)
   - base64 (图片编码)
+- API集成：
+  - OpenAI API (通过deepseek接口提供智能推荐)
+  - 音乐搜索API
 
 ## 开发环境要求
 
 - Python 3.6+
-- Flask
-- ebooklib
-- BeautifulSoup4
+- Flask 2.2.3
+- requests 2.28.2
+- beautifulsoup4 4.11.2
+- ebooklib 0.17.1
+- openai 1.3.0
 
 ## 安装与运行
 
