@@ -990,89 +990,15 @@
     }
   }
   
-  // 进度条点击跳转
+  // 页面加载完成后初始化
   document.addEventListener('DOMContentLoaded', function() {
-    console.log('DOM加载完成，开始初始化音乐播放器');
-    
-    // 与全局播放器同步
-    syncWithGlobalPlayer();
-    
+    initializeMusicPlayer();
     // 检查URL参数，判断是否需要加载推荐信息
     const urlParams = new URLSearchParams(window.location.search);
-    if (urlParams.get('autoplay') === 'true') {
+    // 当页面来自推荐功能时(mode参数存在)，无论autoplay是否为true，都加载推荐信息
+    if (urlParams.get('mode')) {
       // 从推荐功能跳转来的，加载推荐信息
       loadRecommendationInfo();
-    }
-    
-    // 初始化自动播放状态显示
-    const autoPlayBtn = document.getElementById('auto-play-btn');
-    if (autoPlayBtn) {
-      autoPlayBtn.innerHTML = isAutoPlay ? 
-        '<i class="fas fa-sync-alt"></i>' : 
-        '<i class="fas fa-times"></i>';
-      autoPlayBtn.title = isAutoPlay ? "连续播放开启" : "连续播放关闭";
-    }
-    
-    const searchInput = document.getElementById('search-input');
-    if (searchInput) {
-      searchInput.addEventListener('keypress', function(e) {
-        if (e.key === 'Enter') {
-          handleSearch();
-        }
-      });
-    } else {
-      console.error('找不到搜索输入框元素');
-    }
-    
-    // 添加进度条点击事件
-    const progressBar = document.querySelector('.progress-bar');
-    if (progressBar) {
-      progressBar.addEventListener('click', function(e) {
-        if (!audioPlayer.duration) return;
-        
-        const percent = e.offsetX / this.offsetWidth;
-        audioPlayer.currentTime = percent * audioPlayer.duration;
-        document.querySelector('.progress').style.width = (percent * 100) + '%';
-      });
-    } else {
-      console.error('找不到进度条元素');
-    }
-    
-    // 添加字体图标
-    if (!document.querySelector('link[href*="font-awesome"]')) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet';
-      link.href = 'https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css';
-      document.head.appendChild(link);
-    }
-    
-    // 初始化选项卡
-    initializeTabs();
-    
-    // 加载本地音乐列表
-    loadLocalMusic();
-    
-    // 添加提示信息
-    const playerContainer = document.querySelector('.player-container');
-    if (playerContainer && !document.querySelector('.auto-play-tip')) {
-      const autoPlayTip = document.createElement('div');
-      autoPlayTip.className = 'auto-play-tip';
-      autoPlayTip.textContent = isAutoPlay ? 
-        '已开启连续播放模式，歌曲播放完毕后将自动播放下一首' : 
-        '已关闭连续播放模式，歌曲播放完毕后将暂停';
-      autoPlayTip.style.color = isAutoPlay ? '#4CAF50' : '#9E9E9E';
-      autoPlayTip.style.fontSize = '14px';
-      autoPlayTip.style.marginTop = '10px';
-      autoPlayTip.style.textAlign = 'center';
-      playerContainer.appendChild(autoPlayTip);
-    }
-    
-    // 初始化音频事件监听器
-    initAudioListeners();
-    
-    // 如果正在播放音乐，更新播放进度
-    if (isPlaying) {
-      updateProgress();
     }
   });
   
@@ -1368,11 +1294,6 @@
         });
   }
 
-  // 页面加载完成后初始化
-  document.addEventListener('DOMContentLoaded', function() {
-    initializeMusicPlayer();
-  });
-
   // 加载推荐信息
   function loadRecommendationInfo() {
     console.log('加载推荐信息');
@@ -1390,6 +1311,7 @@
     const mode = urlParams.get('mode');
     const successCount = urlParams.get('success');
     const failedCount = urlParams.get('failed');
+    const errorMessage = urlParams.get('error'); // 添加对error参数的获取
     
     // 使用增强版API获取推荐信息，包含下载状态
     fetch('/api/recommendation_enhanced')
@@ -1403,7 +1325,8 @@
         displayEnhancedRecommendationInfo(data, {
           mode: mode,
           successCount: successCount,
-          failedCount: failedCount
+          failedCount: failedCount,
+          errorMessage: errorMessage // 传递错误消息参数
         });
       })
       .catch(error => {
@@ -1418,22 +1341,20 @@
     const panel = document.getElementById('recommendation-panel');
     panel.innerHTML = '';
     
-    if (!data || !data.music || data.music.length === 0) {
-      panel.innerHTML = '<div class="no-recommendation">没有找到推荐音乐</div>';
-      panel.classList.add('active');
-      return;
-    }
-    
     // 添加标题区域
     const titleDiv = document.createElement('div');
     titleDiv.className = 'recommendation-title';
     
     // 添加推荐摘要
-    let titleHtml = `<h3>AI推荐音乐</h3>
-                  <p class="recommendation-summary">${data.summary || ''}</p>`;
+    let titleHtml = `<h3>AI推荐音乐</h3>`;
+    
+    // 如果有推荐摘要，添加摘要
+    if (data && data.summary) {
+      titleHtml += `<p class="recommendation-summary">${data.summary}</p>`;
+    }
     
     // 如果有下载状态信息，添加状态摘要
-    if (data.download_status) {
+    if (data && data.download_status) {
       const status = data.download_status;
       titleHtml += `<p class="download-status">
                     下载状态: 成功 ${status.success}/${status.total} 首
@@ -1443,12 +1364,29 @@
       // 如果没有状态但有URL参数，使用参数信息
       titleHtml += `<p class="download-status">
                     下载状态: 成功 ${params.successCount} 首
-                    ${parseInt(params.failedCount) > 0 ? `，失败 ${params.failedCount} 首` : ''}
+                    ${parseInt(params.failedCount) > 0 ? `，失败 ${params.failedCount} 首` : ''}  
+                  </p>`;
+    }
+    
+    // 如果有错误信息，显示在面板中
+    if (params.errorMessage) {
+      titleHtml += `<p class="download-error" style="color: #ff5555; margin-top: 10px;">
+                    错误: ${params.errorMessage}
                   </p>`;
     }
     
     titleDiv.innerHTML = titleHtml;
     panel.appendChild(titleDiv);
+    
+    // 如果没有推荐音乐数据，显示提示并返回
+    if (!data || !data.music || data.music.length === 0) {
+      const noMusicDiv = document.createElement('div');
+      noMusicDiv.className = 'no-recommendation';
+      noMusicDiv.textContent = '没有找到推荐音乐';
+      panel.appendChild(noMusicDiv);
+      panel.classList.add('active');
+      return;
+    }
     
     // 添加音乐列表
     const musicList = document.createElement('div');

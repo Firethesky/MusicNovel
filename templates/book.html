@@ -947,6 +947,16 @@
                                     window.location.href = `/analyze?${params.toString()}`;
                                 } else {
                                     console.log(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
+                                    // 即使全部下载失败，也跳转到播放页面
+                                    const params = new URLSearchParams({
+                                        autoplay: 'false',
+                                        success: 0,
+                                        failed: failedSongs.length,
+                                        mode: 'playlist',
+                                        error: '全部下载失败'
+                                    });
+                                    
+                                    window.location.href = `/analyze?${params.toString()}`;
                                 }
                             };
                             
@@ -1159,7 +1169,18 @@
                             
                             window.location.href = `/analyze?${params.toString()}`;
                         } else {
+                            console.log(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
                             alert(`未能成功下载任何推荐音乐。\n失败的歌曲: ${failedSongs.map(s => s.title).join(', ')}`);
+                            // 即使全部下载失败，也跳转到播放页面
+                            const params = new URLSearchParams({
+                                autoplay: 'false',
+                                success: 0,
+                                failed: failedSongs.length,
+                                mode: 'free',
+                                error: '全部下载失败'
+                            });
+                            
+                            window.location.href = `/analyze?${params.toString()}`;
                         }
                     };
                     
