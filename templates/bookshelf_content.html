@@ -108,37 +108,187 @@
 </div>
 
 <script>
+    // 定义全局执行脚本的函数
+    function executeScripts(container) {
+        // 获取所有脚本
+        const scripts = container.querySelectorAll('script');
+        scripts.forEach(oldScript => {
+            const newScript = document.createElement('script');
+            // 复制脚本属性
+            Array.from(oldScript.attributes).forEach(attr => {
+                newScript.setAttribute(attr.name, attr.value);
+            });
+            // 复制脚本内容
+            newScript.textContent = oldScript.textContent;
+            // 替换旧脚本
+            oldScript.parentNode.replaceChild(newScript, oldScript);
+        });
+    }
+
+    // 全局加载状态标志
+    let isLoading = false;
+
     // 为所有书籍添加点击事件
     document.querySelectorAll('.book:not(.add-book)').forEach(book => {
         book.addEventListener('click', function(e) {
             e.preventDefault();
-            const url = this.dataset.bookUrl;
             
-            // 先清理当前阅读器
-            if (typeof cleanup === 'function') {
-                cleanup();
+            // 防止重复点击或加载中点击
+            if (isLoading) {
+                console.log('正在加载中，请稍候...');
+                return;
             }
             
-            // 发送AJAX请求获取页面内容，添加随机参数避免缓存
-            $.ajax({
-                url: url + '?_=' + new Date().getTime(),
-                type: 'GET',
-                headers: {
-                    'X-Requested-With': 'XMLHttpRequest'
-                },
-                success: function(response) {
-                    // 更新页面内容
-                    $('#dynamic-content').html(response);
-                    // 更新浏览器URL，但不刷新页面
-                    history.pushState(null, '', url);
-                    // 执行新加载内容中的脚本
-                    executeScripts(document.getElementById('dynamic-content'));
-                },
-                error: function() {
-                    alert('加载内容失败，请重试');
+            const url = this.dataset.bookUrl;
+            isLoading = true;
+            
+            // 显示加载指示器
+            const loadingIndicator = document.createElement('div');
+            loadingIndicator.id = 'global-loading';
+            loadingIndicator.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(255,255,255,0.8);z-index:9999;display:flex;justify-content:center;align-items:center;';
+            loadingIndicator.innerHTML = '<div style="padding:20px;background:white;border-radius:8px;box-shadow:0 4px 8px rgba(0,0,0,0.2);">正在加载电子书，请稍候...</div>';
+            document.body.appendChild(loadingIndicator);
+            
+            // 先确保保存当前阅读进度（如果存在cleanup函数但还没调用）
+            const saveCurrentProgressPromise = typeof saveProgressBeforeNavigate === 'function' ? 
+                Promise.resolve().then(() => {
+                    console.log('保存当前进度...');
+                    saveProgressBeforeNavigate();
+                    return new Promise(resolve => setTimeout(resolve, 500)); // 确保有足够时间保存
+                }) : Promise.resolve();
+            
+            // 然后进行清理
+            saveCurrentProgressPromise.then(() => {
+                const cleanupPromise = typeof cleanup === 'function' ? 
+                    cleanup().catch(err => console.error('清理失败:', err)) : 
+                    Promise.resolve();
+                    
+                return cleanupPromise;
+            })
+            .then(() => {
+                console.log('清理完成，开始加载新书籍...');
+                // 发送AJAX请求获取页面内容，添加随机参数避免缓存
+                return $.ajax({
+                    url: url + '?_=' + new Date().getTime(),
+                    type: 'GET',
+                    headers: {
+                        'X-Requested-With': 'XMLHttpRequest'
+                    },
+                    timeout: 30000 // 30秒超时
+                });
+            })
+            .then(response => {
+                // 检查并创建动态内容容器
+                let dynamicContent = document.getElementById('dynamic-content');
+                if (!dynamicContent) {
+                    dynamicContent = document.createElement('div');
+                    dynamicContent.id = 'dynamic-content';
+                    document.body.appendChild(dynamicContent);
                 }
+                
+                // 更新页面内容
+                dynamicContent.innerHTML = response;
+                
+                // 更新浏览器URL，但不刷新页面
+                history.pushState({url: url}, '', url);
+                
+                // 执行新加载内容中的脚本
+                executeScripts(dynamicContent);
+                
+                // 重新绑定书籍页面的按钮事件
+                setTimeout(() => {
+                    rebindBookButtons();
+                    
+                    // 尝试初始化电子书阅读器
+                    if (typeof initializeReader === 'function') {
+                        console.log('尝试初始化电子书阅读器...');
+                        setTimeout(initializeReader, 100);
+                    } else {
+                        console.log('初始化函数不存在，可能不是电子书页面');
+                    }
+                }, 500);
+                
+                console.log('书籍加载完成: ' + url);
+            })
+            .catch(error => {
+                console.error('加载内容失败:', error);
+                alert('加载内容失败，请重试。错误: ' + (error.statusText || error.message || '未知错误'));
+            })
+            .finally(() => {
+                // 完成后移除加载指示器并重置加载状态
+                const loadingElement = document.getElementById('global-loading');
+                if (loadingElement) {
+                    loadingElement.remove();
+                }
+                isLoading = false;
             });
         });
     });
+    
+    // 处理浏览器后退/前进按钮
+    window.addEventListener('popstate', function(event) {
+        if (event.state && event.state.url) {
+            // 重新加载对应页面
+            location.reload();
+        }
+    });
+
+    // 手动重新绑定书本页面的按钮事件(解决按钮不工作的问题)
+    function rebindBookButtons() {
+        console.log('尝试重新绑定书籍按钮事件...');
+        
+        // 找到返回书架按钮
+        const backButton = document.querySelector('.back-to-shelf');
+        if (backButton) {
+            console.log('找到返回书架按钮，绑定事件');
+            backButton.onclick = function() {
+                console.log('返回书架按钮被点击');
+                if (typeof saveProgressBeforeNavigate === 'function') {
+                    saveProgressBeforeNavigate().then(() => {
+                        const url = this.getAttribute('data-url');
+                        window.location.href = url;
+                    });
+                } else {
+                    const url = this.getAttribute('data-url');
+                    window.location.href = url;
+                }
+            };
+        }
+
+        // 绑定翻页按钮
+        const prevButton = document.getElementById('prev-page-btn');
+        if (prevButton) {
+            console.log('找到上一页按钮，绑定事件');
+            prevButton.onclick = function() {
+                console.log('上一页按钮被点击');
+                if (typeof prevPage === 'function') {
+                    prevPage();
+                }
+            };
+        }
+        
+        const nextButton = document.getElementById('next-page-btn');
+        if (nextButton) {
+            console.log('找到下一页按钮，绑定事件');
+            nextButton.onclick = function() {
+                console.log('下一页按钮被点击');
+                if (typeof nextPage === 'function') {
+                    nextPage();
+                }
+            };
+        }
+        
+        // 绑定推荐音乐按钮
+        const recommendBtn = document.getElementById('recommend-music-btn');
+        if (recommendBtn) {
+            console.log('找到推荐音乐按钮，绑定事件');
+            recommendBtn.onclick = function() {
+                console.log('推荐音乐按钮被点击');
+                if (typeof recommendMusic === 'function') {
+                    recommendMusic();
+                }
+            };
+        }
+    }
 </script>
 {% endblock %} 

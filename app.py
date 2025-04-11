@@ -1160,7 +1160,7 @@ def get_local_music():
     try:
         music_files = []
         for filename in os.listdir(MUSIC_FOLDER):
-            if filename.lower().endswith(('.mp3', '.wav', '.ogg', '.m4a')):
+            if filename.lower().endswith(('.mp3', '.wav', '.ogg', '.m4a', '.flac')):
                 file_path = os.path.join(MUSIC_FOLDER, filename)
                 file_stat = os.stat(file_path)
 
