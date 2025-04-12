@@ -2,11 +2,10 @@
 import json
 import os
 from http import HTTPStatus
-from urllib.parse import urlparse, unquote
-from pathlib import PurePosixPath
+from urllib.parse import urlparse
+
 import requests
 from dashscope import ImageSynthesis
-
 from openai import OpenAI
 
 # api_key = "sk-9b5eed7c71134acba5d977faa767c9e9"
@@ -69,6 +68,7 @@ def extract_content(completion) -> str:
 
 
 if __name__ == '__main__':
+    user_prompt = "西游记"
     client = OpenAI(
         # 若没有配置环境变量，请用百炼API Key将下行替换为：api_key="sk-xxx",
         api_key="sk-9b5eed7c71134acba5d977faa767c9e9",

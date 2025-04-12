@@ -3,13 +3,317 @@
 {% endif %}
 
 {% block content %}
-<header>
-  <h1>文音共鸣</h1>
-</header>
-<h2>欢迎来到 文音共鸣</h2>
-<p>您可以：</p>
-<ul>
-  <li>📖 输入文章或段落内容，匹配对应的背景音乐</li>
-  <li>🎵 上传音乐文件，分析其情感属性</li>
-</ul>
+<div class="home-container">
+  <!-- 顶部横幅 -->
+  <div class="hero-banner">
+    <h1>文音共鸣</h1>
+    <p class="slogan">文字与音乐的完美融合，让阅读更加沉浸</p>
+    <div class="hero-buttons">
+      <a href="{{ url_for('bookshelf') }}" class="btn primary-btn">立即体验</a>
+    </div>
+  </div>
+
+  <!-- 特色功能区 -->
+  <div class="features-section">
+    <h2 class="section-title">探索特色功能</h2>
+    
+    <div class="feature-cards">
+      <div class="feature-card">
+        <div class="feature-icon">📚</div>
+        <h3>电子阅读</h3>
+        <p>上传并管理您的电子书，随时随地畅享阅读</p>
+      </div>
+      
+      <div class="feature-card">
+        <div class="feature-icon">🎵</div>
+        <h3>智能推荐</h3>
+        <p>基于当前阅读内容，推荐情感契合的背景音乐</p>
+      </div>
+      
+      <div class="feature-card">
+        <div class="feature-icon">🎧</div>
+        <h3>情感匹配</h3>
+        <p>文字与音乐情感相互呼应，提升阅读体验</p>
+      </div>
+      
+      <div class="feature-card">
+        <div class="feature-icon">🖼️</div>
+        <h3>AI背景图</h3>
+        <p>智能分析文本内容，自动生成契合情境的书籍封面与背景图像</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- 使用指南 -->
+  <div class="how-to-section">
+    <h2 class="section-title">如何使用</h2>
+    
+    <div class="steps-container">
+      <div class="step">
+        <div class="step-number">1</div>
+        <div class="step-content">
+          <h3>上传书籍</h3>
+          <p>将您喜爱的EPUB电子书上传到个人书架</p>
+        </div>
+      </div>
+      
+      <div class="step">
+        <div class="step-number">2</div>
+        <div class="step-content">
+          <h3>开始阅读</h3>
+          <p>打开一本书，沉浸在精彩的内容中</p>
+        </div>
+      </div>
+      
+      <div class="step">
+        <div class="step-number">3</div>
+        <div class="step-content">
+          <h3>获取推荐</h3>
+          <p>点击推荐按钮，获取匹配当前阅读氛围的音乐</p>
+        </div>
+      </div>
+      
+      <div class="step">
+        <div class="step-number">4</div>
+        <div class="step-content">
+          <h3>沉浸体验</h3>
+          <p>在文字与音乐的共鸣中，获得全新的阅读体验</p>
+        </div>
+      </div>
+    </div>
+    
+    <div class="cta-container">
+      <a href="{{ url_for('bookshelf') }}" class="btn primary-btn">立即体验</a>
+    </div>
+  </div>
+</div>
+
+<style>
+/* 首页专用样式 */
+.home-container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 20px;
+}
+
+/* 顶部横幅 */
+.hero-banner {
+  text-align: center;
+  padding: 60px 20px;
+  margin-bottom: 50px;
+  background: linear-gradient(135deg, #6a11cb 0%, #2575fc 100%);
+  border-radius: 10px;
+  color: white;
+  box-shadow: 0 10px 30px rgba(37, 117, 252, 0.2);
+}
+
+.hero-banner h1 {
+  font-size: 3rem;
+  margin-bottom: 15px;
+  text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+}
+
+.slogan {
+  font-size: 1.3rem;
+  margin-bottom: 30px;
+  opacity: 0.9;
+}
+
+.hero-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+}
+
+.btn {
+  display: inline-block;
+  padding: 12px 30px;
+  border-radius: 50px;
+  text-decoration: none;
+  font-weight: bold;
+  transition: all 0.3s ease;
+}
+
+.primary-btn {
+  background-color: white;
+  color: #2575fc;
+}
+
+.primary-btn:hover {
+  background-color: #f5f5f5;
+  transform: translateY(-3px);
+  box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+}
+
+.secondary-btn {
+  background-color: transparent;
+  color: white;
+  border: 2px solid white;
+}
+
+.secondary-btn:hover {
+  background-color: rgba(255,255,255,0.1);
+  transform: translateY(-3px);
+}
+
+/* 特色功能区 */
+.features-section {
+  margin-bottom: 60px;
+}
+
+.section-title {
+  text-align: center;
+  font-size: 2rem;
+  margin-bottom: 40px;
+  color: #333;
+  position: relative;
+}
+
+.section-title:after {
+  content: "";
+  display: block;
+  width: 60px;
+  height: 3px;
+  background: #2575fc;
+  margin: 15px auto 0;
+}
+
+.feature-cards {
+  display: flex;
+  justify-content: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.feature-card {
+  flex: 1;
+  min-width: 240px;
+  max-width: 280px;
+  padding: 30px;
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 5px 20px rgba(0,0,0,0.05);
+  text-align: center;
+  transition: transform 0.3s ease;
+  margin-bottom: 20px;
+}
+
+.feature-card:hover {
+  transform: translateY(-10px);
+  box-shadow: 0 15px 30px rgba(0,0,0,0.1);
+}
+
+.feature-icon {
+  font-size: 3rem;
+  margin-bottom: 20px;
+}
+
+.feature-card h3 {
+  font-size: 1.5rem;
+  margin-bottom: 15px;
+  color: #2575fc;
+}
+
+.feature-card p {
+  color: #666;
+  line-height: 1.6;
+}
+
+/* 使用指南 */
+.how-to-section {
+  margin-bottom: 60px;
+  padding: 40px;
+  background: #f9f9f9;
+  border-radius: 10px;
+}
+
+.steps-container {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 30px;
+  margin-bottom: 40px;
+}
+
+.step {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: flex-start;
+}
+
+.step-number {
+  width: 40px;
+  height: 40px;
+  background: #2575fc;
+  color: white;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: bold;
+  font-size: 1.2rem;
+  margin-right: 15px;
+  flex-shrink: 0;
+}
+
+.step-content h3 {
+  margin-top: 0;
+  margin-bottom: 10px;
+  color: #333;
+}
+
+.step-content p {
+  margin: 0;
+  color: #666;
+}
+
+.cta-container {
+  text-align: center;
+  margin-top: 20px;
+}
+
+.cta-container .primary-btn {
+  background-color: #2575fc;
+  color: white;
+  padding: 15px 40px;
+}
+
+.cta-container .primary-btn:hover {
+  background-color: #1a65e0;
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+  .hero-banner {
+    padding: 40px 15px;
+  }
+  
+  .hero-banner h1 {
+    font-size: 2.2rem;
+  }
+  
+  .slogan {
+    font-size: 1.1rem;
+  }
+  
+  .hero-buttons {
+    flex-direction: column;
+    gap: 15px;
+  }
+  
+  .feature-card {
+    min-width: 100%;
+    max-width: 100%;
+  }
+  
+  .steps-container {
+    flex-direction: column;
+    gap: 20px;
+  }
+  
+  .step {
+    min-width: 100%;
+  }
+}
+</style>
 {% endblock %}
