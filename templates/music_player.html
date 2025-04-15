@@ -180,8 +180,9 @@
     border-bottom: 1px solid #eee;
     cursor: pointer;
     display: flex;
-    align-items: center;
+    align-items: flex-start; /* 改为顶部对齐 */
     transition: background-color 0.2s;
+    min-height: 60px; /* 设置最小高度 */
   }
   
   .song-item:hover {
@@ -209,17 +210,27 @@
   
   .song-item .song-info {
     flex-grow: 1;
+    min-height: 50px; /* 添加最小高度与缩略图一致 */
   }
   
   .song-item h3 {
     margin: 0 0 5px 0;
     font-size: 18px;
+    /* 修改文本溢出处理方式，允许换行显示 */
+    white-space: normal;
+    overflow: visible;
+    word-wrap: break-word;
+    line-height: 1.3;
   }
   
   .song-item p {
     margin: 0;
     color: #666;
     font-size: 14px;
+    /* 修改文本溢出处理方式，允许换行显示 */
+    white-space: normal;
+    overflow: visible;
+    word-wrap: break-word;
   }
   
   .song-item small {
@@ -234,12 +245,14 @@
     border: 1px solid #ddd;
     border-radius: 4px;
     background-color: #f9f9f9;
+    /* 增加最小高度确保有足够空间 */
+    min-height: 200px;
   }
   
   .now-playing {
     display: flex;
     margin-bottom: 20px;
-    align-items: center;
+    align-items: flex-start; /* 改为顶部对齐，防止内容增高时布局变形 */
   }
   
   .cover-container {
@@ -249,12 +262,44 @@
     overflow: hidden;
     border-radius: 4px;
     box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    flex-shrink: 0; /* 防止封面被压缩 */
   }
   
   #song-cover {
     width: 100%;
     height: 100%;
     object-fit: cover;
+  }
+  
+  /* 添加当前播放歌曲标题的样式 */
+  .now-playing .song-info {
+    flex-grow: 1;
+    max-width: calc(100% - 140px); /* 减去封面的宽度和右边距 */
+    overflow: visible; /* 允许内容溢出 */
+    min-height: 120px; /* 设置最小高度与封面一致 */
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+  
+  .now-playing .song-info h3 {
+    margin: 0 0 5px 0;
+    font-size: 22px;
+    /* 修改文本溢出处理方式，允许换行显示 */
+    white-space: normal;
+    overflow: visible;
+    word-wrap: break-word;
+    line-height: 1.3;
+  }
+  
+  .now-playing .song-info p {
+    margin: 0 0 8px 0;
+    color: #666;
+    font-size: 16px;
+    /* 修改文本溢出处理方式，允许换行显示 */
+    white-space: normal;
+    overflow: visible;
+    word-wrap: break-word;
   }
   
   /* 加载状态和错误状态的样式 */
@@ -407,7 +452,7 @@
   }
   
   .recommendation-panel.active {
-    max-height: 1000px;
+    max-height: 2000px; /* 增加最大高度，确保内容不会被截断 */
     margin-top: 20px;
     padding: 15px;
     margin-bottom: 30px;
@@ -433,42 +478,96 @@
   .recommendation-music-list {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 15px; /* 增加间距 */
   }
   
   .recommendation-song-item {
-    padding: 10px;
-    background-color: white;
-    border-radius: 4px;
-    box-shadow: 0 1px 3px rgba(0,0,0,0.1);
-    transition: all 0.3s ease;
+    padding: 15px;
+    margin-bottom: 15px;
+    background-color: #f9f9f9;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    min-height: 80px;
   }
   
   .recommendation-song-item:hover {
-    box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+    background-color: #f0f0f0;
     transform: translateY(-2px);
   }
   
   .recommendation-song-item.current-playing {
-    border-left: 4px solid #4CAF50;
-    background-color: #f1f8e9;
+    background-color: #e1f5fe;
+    border-left: 3px solid #2196F3;
+  }
+  
+  .recommendation-song-item.download-failed {
+    background-color: #ffebee;
+    border-left: 3px solid #f44336;
   }
   
   .song-title {
     font-weight: bold;
-    margin-bottom: 5px;
+    margin-bottom: 10px;
+    font-size: 16px;
+    line-height: 1.4;
+    word-wrap: break-word;
   }
   
   .song-mood {
     color: #2196F3;
     font-size: 0.9em;
-    margin-bottom: 5px;
+    margin-bottom: 8px;
+    word-wrap: break-word;
   }
   
   .song-reason {
     font-size: 0.9em;
     color: #555;
-    line-height: 1.4;
+    margin-bottom: 10px;
+    line-height: 1.5;
+  }
+  
+  .song-status {
+    font-size: 0.9em;
+    padding: 3px 8px;
+    border-radius: 4px;
+    display: inline-block;
+    margin-top: 8px;
+  }
+  
+  .song-status.success {
+    background-color: #e8f5e9;
+    color: #2e7d32;
+  }
+  
+  .song-status.failed {
+    background-color: #ffebee;
+    color: #c62828;
+  }
+  
+  .song-status.local {
+    background-color: #e8f5e9;
+    color: #2e7d32;
+    border: 1px solid #a5d6a7;
+  }
+  
+  .song-matched, .song-matched-info {
+    font-size: 0.9em;
+    color: #555;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px dashed #ddd;
+    word-wrap: break-word;
+  }
+  
+  .download-status {
+    font-size: 0.9em;
+    color: #555;
+    margin-top: 10px;
+    padding: 8px;
+    background-color: #f5f5f5;
+    border-radius: 4px;
   }
   
   .no-recommendation {
@@ -476,6 +575,38 @@
     text-align: center;
     color: #888;
     font-style: italic;
+  }
+  
+  .recommendation-song-item.local-match {
+    background-color: #f0f7ee;
+    border-left: 3px solid #66bb6a;
+  }
+  
+  .song-status.local {
+    background-color: #e8f5e9;
+    color: #2e7d32;
+    border: 1px solid #a5d6a7;
+  }
+  
+  /* 刷新按钮样式 */
+  .refresh-button {
+    background-color: #2196F3;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    padding: 3px 8px;
+    margin-left: 10px;
+    cursor: pointer;
+    font-size: 0.9em;
+    transition: background-color 0.2s;
+  }
+  
+  .refresh-button:hover {
+    background-color: #1976D2;
+  }
+  
+  .refresh-button:active {
+    background-color: #0D47A1;
   }
 </style>
 
@@ -522,6 +653,11 @@
       // 如果正在播放，确保进度条更新
       if (isPlaying) {
         updateProgress();
+      }
+      
+      // 确保添加了音频事件监听器
+      if (!eventListenersAdded) {
+        initAudioListeners();
       }
     }
     
@@ -886,13 +1022,30 @@
   }
   
   function togglePlay() {
-    // 使用全局方法
-    window.globalTogglePlay();
+    if (isPlaying) {
+      audioPlayer.pause();
+      isPlaying = false;
+      document.getElementById('play-btn').innerHTML = '<i class="fas fa-play"></i>';
+    } else {
+      audioPlayer.play()
+        .then(() => {
+          isPlaying = true;
+          document.getElementById('play-btn').innerHTML = '<i class="fas fa-pause"></i>';
+        })
+        .catch(error => {
+          console.error('播放失败:', error);
+          alert('音乐播放失败，请重试');
+        });
+    }
     
-    // 同步本地状态
-    isPlaying = window.globalIsPlaying;
-    document.getElementById('play-btn').innerHTML = isPlaying ? 
-      '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+    // 同步全局播放器状态
+    window.globalIsPlaying = isPlaying;
+    
+    // 如果存在全局控制按钮，也更新其状态
+    if (document.getElementById('global-play-btn')) {
+      document.getElementById('global-play-btn').innerHTML = isPlaying ? 
+        '<i class="fas fa-pause"></i>' : '<i class="fas fa-play"></i>';
+    }
   }
   
   function updateProgress() {
@@ -992,12 +1145,57 @@
   
   // 页面加载完成后初始化
   document.addEventListener('DOMContentLoaded', function() {
+    // 初始化播放器
     initializeMusicPlayer();
-    // 检查URL参数，判断是否需要加载推荐信息
+    
+    // 初始化选项卡
+    initializeTabs();
+    
+    // 添加音频事件监听器
+    initAudioListeners();
+    
+    // 与全局播放器同步
+    syncWithGlobalPlayer();
+    
+    // 检查URL参数，准备相应的初始化逻辑
     const urlParams = new URLSearchParams(window.location.search);
-    // 当页面来自推荐功能时(mode参数存在)，无论autoplay是否为true，都加载推荐信息
-    if (urlParams.get('mode')) {
-      // 从推荐功能跳转来的，加载推荐信息
+    const mode = urlParams.get('mode');
+    const autoplay = urlParams.get('autoplay');
+    
+    // 首先加载推荐信息
+    if (mode) {
+      console.log(`页面来自推荐功能，模式: ${mode}, 自动播放: ${autoplay}`);
+      
+      // 如果是本地推荐模式，确保本地音乐已加载，但不切换选项卡
+      if (mode === 'local') {
+        console.log('本地推荐模式，确保加载本地音乐');
+        loadLocalMusic(function(success, data) {
+          if (success) {
+            console.log('本地音乐加载成功，准备展示推荐面板');
+            
+            // 不再自动切换到本地音乐选项卡
+            // const localTab = document.querySelector('.tab[data-tab="local-music"]');
+            // if (localTab) {
+            //   console.log('自动切换到本地音乐选项卡');
+            //   localTab.click();
+            // }
+            
+            // 保持在播放界面选项卡
+            const searchTab = document.querySelector('.tab[data-tab="search-result"]');
+            if (searchTab) {
+              console.log('确保显示播放界面选项卡');
+              searchTab.click();
+            }
+            
+            // 重新加载推荐信息，确保其中包含的本地文件名能匹配到已加载的本地音乐
+            setTimeout(loadRecommendationInfo, 500);
+          } else {
+            console.error('本地音乐加载失败，无法正确展示本地推荐');
+          }
+        });
+      }
+      
+      // 始终加载推荐信息
       loadRecommendationInfo();
     }
   });
@@ -1062,11 +1260,12 @@
   }
   
   // 加载本地音乐列表
-  function loadLocalMusic() {
+  function loadLocalMusic(callback) {
     const localMusicList = document.getElementById('local-music-list');
     console.log('准备加载本地音乐列表');
     if (!localMusicList) {
       console.error('找不到local-music-list元素!');
+      if (callback) callback(false);
       return;
     }
     
@@ -1088,6 +1287,7 @@
         
         if (!data || data.length === 0) {
           localMusicList.innerHTML = '<div class="no-results">没有找到本地音乐文件</div>';
+          if (callback) callback(false);
           return;
         }
         
@@ -1096,10 +1296,14 @@
         
         // 显示本地音乐列表
         displayLocalMusic(data);
+        
+        // 执行回调函数（如果有）
+        if (callback) callback(true, data);
       })
       .catch(error => {
         console.error('获取本地音乐出错:', error);
         localMusicList.innerHTML = `<div class="error">${error.message || '加载本地音乐失败'}</div>`;
+        if (callback) callback(false);
       });
   }
   
@@ -1159,7 +1363,29 @@
   
   // 播放本地音乐
   function playLocalSong(index) {
-    if (!window.localSongs || index < 0 || index >= window.localSongs.length) return;
+    if (!window.localSongs || index < 0 || index >= window.localSongs.length) {
+      console.error('无效的本地音乐索引或本地音乐列表为空:', index);
+      return;
+    }
+    
+    // 如果是字符串(文件名)而非数字索引，尝试查找匹配的索引
+    if (typeof index === 'string') {
+      const filename = index;
+      console.log(`尝试通过文件名播放本地音乐: ${filename}`);
+      
+      // 查找匹配的索引
+      const foundIndex = window.localSongs.findIndex(song => 
+        song.id === filename || song.url.includes(filename)
+      );
+      
+      if (foundIndex >= 0) {
+        console.log(`找到匹配的本地音乐索引: ${foundIndex}`);
+        index = foundIndex;
+      } else {
+        console.error(`未找到匹配的本地音乐: ${filename}`);
+        return;
+      }
+    }
     
     // 重置播放器，清除旧的事件监听器
     resetPlayer();
@@ -1172,6 +1398,7 @@
     window.globalPlayingSource = currentPlayingSource;
     
     const song = window.localSongs[index];
+    console.log(`准备播放本地音乐: ${song.name} (${song.id})`);
     
     // 高亮显示当前播放的歌曲
     document.querySelectorAll('#local-music-list .song-item').forEach(item => {
@@ -1220,6 +1447,9 @@
           document.getElementById('global-artist-name').textContent = song.artist;
           document.getElementById('global-song-cover').src = document.getElementById('song-cover').src;
         }
+        
+        // 高亮显示推荐列表中对应的歌曲
+        highlightCurrentPlaying();
       })
       .catch(error => {
         console.error('播放失败:', error);
@@ -1294,46 +1524,388 @@
         });
   }
 
-  // 加载推荐信息
-  function loadRecommendationInfo() {
-    console.log('加载推荐信息');
-    const panel = document.getElementById('recommendation-panel');
-    if (!panel) {
-      console.error('找不到推荐面板元素');
+  // 预处理本地推荐数据，确保音乐项能够被正确识别
+  function processLocalRecommendationData(data) {
+    if (!data || !data.music || !data.music.length) return;
+    
+    console.log('预处理本地推荐数据');
+    
+    // 首先确保本地音乐列表已加载
+    if (!window.localSongs || window.localSongs.length === 0) {
+      console.log('本地音乐列表未加载，正在加载...');
+      // 异步加载本地音乐列表，但不等待完成
+      fetch('/api/local_music')
+        .then(response => response.json())
+        .then(songs => {
+          if (songs && songs.length > 0) {
+            window.localSongs = songs;
+            console.log(`加载了 ${songs.length} 首本地音乐`);
+            
+            // 再次调用处理函数，这次带着已加载的本地音乐列表
+            processLocalRecommendationData(data);
+          }
+        })
+        .catch(error => {
+          console.error('加载本地音乐列表失败:', error);
+        });
+        
+      return; // 先返回，异步完成后会再次调用
+    }
+    
+    // 确保每个本地推荐歌曲都有正确的本地文件名
+    data.music.forEach((song, index) => {
+      // 添加唯一ID，确保不同推荐项能够区分
+      song.uniqueId = `recommendation-${index}-${Date.now()}`;
+      
+      // 如果已有local_filename属性，确保其被正确处理
+      if (song.local_filename) {
+        console.log(`歌曲 ${song.title} 已有本地文件名: ${song.local_filename}`);
+        
+        // 验证文件名是否存在于本地音乐中
+        if (window.localSongs && window.localSongs.length) {
+          const exists = window.localSongs.some(localSong => 
+            localSong.id === song.local_filename || 
+            (localSong.url && localSong.url.includes(song.local_filename))
+          );
+          
+          if (exists) {
+            // 确保标记为本地匹配
+            song.isLocalMatch = true;
+            console.log(`确认歌曲 ${song.title} 在本地存在，文件名: ${song.local_filename}`);
+          }
+        }
+        
+        return;
+      }
+      
+      // 检查下载状态中是否有相关信息
+      if (data.download_status && data.download_status.details) {
+        const songStatus = data.download_status.details.find(s => s.title === song.title);
+        if (songStatus && songStatus.status === 'success') {
+          if (songStatus.fileInfo) {
+            // 使用返回的文件信息
+            song.local_filename = songStatus.fileInfo.id || '';
+            console.log(`从下载状态中获取歌曲 ${song.title} 的本地文件名: ${song.local_filename}`);
+          }
+        }
+      }
+      
+      // 如果仍然没有本地文件名，尝试从window.localSongs中查找
+      if (!song.local_filename && window.localSongs && window.localSongs.length) {
+        // 使用更精确的匹配算法
+        const bestMatch = findBestMatchingSong(song.title, window.localSongs);
+        
+        if (bestMatch) {
+          song.local_filename = bestMatch.id;
+          song.matchedName = bestMatch.name; // 记录匹配的具体歌曲名
+          song.isLocalMatch = true; // 标记为本地匹配，无需下载
+          console.log(`从本地歌曲列表中找到最佳匹配: ${song.title} -> ${bestMatch.name} (${bestMatch.id})`);
+        }
+      }
+    });
+  }
+  
+  // 使用更精确的匹配算法找到最匹配的本地歌曲
+  function findBestMatchingSong(title, localSongs) {
+    if (!title || !localSongs || !localSongs.length) return null;
+    
+    // 去除标题中可能的特殊字符
+    const cleanTitle = title.replace(/[^\w\s\u4e00-\u9fa5]/g, '').toLowerCase();
+    
+    let bestMatch = null;
+    let highestScore = 0;
+    
+    localSongs.forEach(song => {
+      // 去除歌曲名中可能的特殊字符
+      const cleanSongName = song.name.replace(/[^\w\s\u4e00-\u9fa5]/g, '').toLowerCase();
+      
+      // 计算匹配分数
+      let score = 0;
+      
+      // 完全匹配得分最高
+      if (cleanTitle === cleanSongName) {
+        score = 100;
+      } 
+      // 包含关系也得分较高
+      else if (cleanSongName.includes(cleanTitle)) {
+        score = 80 + (cleanTitle.length / cleanSongName.length) * 20;
+      }
+      else if (cleanTitle.includes(cleanSongName)) {
+        score = 60 + (cleanSongName.length / cleanTitle.length) * 20;
+      }
+      // 部分词语匹配
+      else {
+        const titleWords = cleanTitle.split(/\s+/);
+        const songWords = cleanSongName.split(/\s+/);
+        
+        let matchedWords = 0;
+        for (const word of titleWords) {
+          if (word.length > 1 && songWords.some(songWord => songWord.includes(word) || word.includes(songWord))) {
+            matchedWords++;
+          }
+        }
+        
+        if (matchedWords > 0) {
+          score = (matchedWords / titleWords.length) * 50;
+        }
+      }
+      
+      // 更新最佳匹配
+      if (score > highestScore) {
+        highestScore = score;
+        bestMatch = song;
+      }
+    });
+    
+    // 只有达到一定匹配度才返回
+    return highestScore >= 50 ? bestMatch : null;
+  }
+  
+  // 尝试通过标题播放歌曲
+  function tryPlaySongByTitle(title, songItem) {
+    // 记录完整的请求信息，便于调试
+    console.log(`尝试播放歌曲:`, {
+      title: title,
+      itemUniqueId: songItem ? songItem.dataset.uniqueId : 'unknown',
+      localFilename: songItem ? songItem.dataset.localFilename : 'unknown',
+      itemTitle: songItem ? songItem.dataset.title : 'unknown'
+    });
+    
+    // 检查是否为已下载的本地推荐歌曲
+    const localFilename = songItem && songItem.dataset.localFilename;
+    const uniqueId = songItem && songItem.dataset.uniqueId;
+    
+    if (localFilename) {
+      console.log(`使用本地文件播放: ${localFilename}, 唯一ID: ${uniqueId || '无'}`);
+      // 直接加载并播放本地文件
+      if (window.localSongs && window.localSongs.length > 0) {
+        // 在本地歌曲中查找对应文件名
+        const index = window.localSongs.findIndex(song => 
+          song.id === localFilename || 
+          (song.url && song.url.includes(localFilename))
+        );
+        
+        if (index >= 0) {
+          console.log(`找到本地歌曲索引: ${index}`);
+          
+          // 如果歌曲被标记为下载失败但实际在本地存在，更新UI显示
+          if (songItem && songItem.classList.contains('download-failed')) {
+            console.log(`歌曲被误标为下载失败，实际本地已有，更新UI显示`);
+            songItem.classList.remove('download-failed');
+            songItem.classList.add('local-match');
+            
+            // 更新显示状态
+            const statusElem = songItem.querySelector('.song-status');
+            if (statusElem) {
+              statusElem.className = 'song-status local';
+              statusElem.textContent = '本地已有';
+            }
+          }
+          
+          playLocalSong(index);
+          return;
+        } else {
+          // 尝试直接使用文件名播放
+          console.log(`尝试直接使用文件名播放: ${localFilename}`);
+          playLocalSong(localFilename);
+          return;
+        }
+      }
+      
+      // 如果未在已加载的本地歌曲中找到，则先加载本地音乐列表
+      console.log(`本地歌曲列表中未找到${localFilename}，正在加载本地音乐列表...`);
+      fetch('/api/local_music')
+        .then(response => response.json())
+        .then(songs => {
+          if (!songs || songs.length === 0) {
+            console.log('未找到本地音乐');
+            searchAndDownload(title);
+            return;
+          }
+          
+          // 保存到全局变量
+          window.localSongs = songs;
+          
+          // 查找匹配的歌曲
+          const index = songs.findIndex(song => 
+            song.id === localFilename || 
+            (song.url && song.url.includes(localFilename))
+          );
+          
+          if (index >= 0) {
+            console.log(`找到本地歌曲索引: ${index}`);
+            
+            // 如果歌曲被标记为下载失败但实际在本地存在，更新UI显示
+            if (songItem && songItem.classList.contains('download-failed')) {
+              console.log(`歌曲被误标为下载失败，实际本地已有，更新UI显示`);
+              songItem.classList.remove('download-failed');
+              songItem.classList.add('local-match');
+              
+              // 更新显示状态
+              const statusElem = songItem.querySelector('.song-status');
+              if (statusElem) {
+                statusElem.className = 'song-status local';
+                statusElem.textContent = '本地已有';
+              }
+            }
+            
+            playLocalSong(index);
+          } else {
+            // 尝试直接使用文件名播放
+            console.log(`尝试直接使用文件名播放: ${localFilename}`);
+            playLocalSong(localFilename);
+          }
+        })
+        .catch(error => {
+          console.error('加载本地音乐列表失败:', error);
+          searchAndDownload(title);
+        });
       return;
     }
     
-    panel.innerHTML = '<div class="loading">加载推荐信息中...</div>';
-    panel.classList.add('active');
+    // 处理未下载或常规情况
+    // 在当前歌曲列表中查找
+    if (currentSongs && currentSongs.length > 0) {
+      const index = findBestMatchingIndex(title, currentSongs, 'name');
+      if (index >= 0) {
+        playSong(index);
+        return;
+      }
+    }
     
-    // 检查URL参数，判断是否有下载信息
-    const urlParams = new URLSearchParams(window.location.search);
-    const mode = urlParams.get('mode');
-    const successCount = urlParams.get('success');
-    const failedCount = urlParams.get('failed');
-    const errorMessage = urlParams.get('error'); // 添加对error参数的获取
+    // 在本地歌曲中查找
+    if (window.localSongs && window.localSongs.length > 0) {
+      const index = findBestMatchingIndex(title, window.localSongs, 'name');
+      if (index >= 0) {
+        playLocalSong(index);
+        return;
+      }
+    }
     
-    // 使用增强版API获取推荐信息，包含下载状态
-    fetch('/api/recommendation_enhanced')
-      .then(response => {
-        if (!response.ok) {
-          throw new Error('获取推荐信息失败');
+    // 如果未找到，尝试搜索此歌曲
+    searchAndDownload(title);
+  }
+  
+  // 查找最匹配的索引
+  function findBestMatchingIndex(title, songList, nameProperty = 'name') {
+    if (!title || !songList || !songList.length) return -1;
+    
+    // 去除标题中可能的特殊字符
+    const cleanTitle = title.replace(/[^\w\s\u4e00-\u9fa5]/g, '').toLowerCase();
+    
+    let bestIndex = -1;
+    let highestScore = 0;
+    
+    songList.forEach((song, index) => {
+      if (!song[nameProperty]) return;
+      
+      // 去除歌曲名中可能的特殊字符
+      const cleanSongName = song[nameProperty].replace(/[^\w\s\u4e00-\u9fa5]/g, '').toLowerCase();
+      
+      // 计算匹配分数
+      let score = 0;
+      
+      // 完全匹配得分最高
+      if (cleanTitle === cleanSongName) {
+        score = 100;
+      } 
+      // 包含关系也得分较高
+      else if (cleanSongName.includes(cleanTitle)) {
+        score = 80 + (cleanTitle.length / cleanSongName.length) * 20;
+      }
+      else if (cleanTitle.includes(cleanSongName)) {
+        score = 60 + (cleanSongName.length / cleanTitle.length) * 20;
+      }
+      // 部分词语匹配
+      else {
+        const titleWords = cleanTitle.split(/\s+/);
+        const songWords = cleanSongName.split(/\s+/);
+        
+        let matchedWords = 0;
+        for (const word of titleWords) {
+          if (word.length > 1 && songWords.some(songWord => songWord.includes(word) || word.includes(songWord))) {
+            matchedWords++;
+          }
         }
-        return response.json();
-      })
-      .then(data => {
-        displayEnhancedRecommendationInfo(data, {
-          mode: mode,
-          successCount: successCount,
-          failedCount: failedCount,
-          errorMessage: errorMessage // 传递错误消息参数
+        
+        if (matchedWords > 0) {
+          score = (matchedWords / titleWords.length) * 50;
+        }
+      }
+      
+      // 更新最佳匹配
+      if (score > highestScore) {
+        highestScore = score;
+        bestIndex = index;
+      }
+    });
+    
+    // 只有达到一定匹配度才返回
+    return highestScore >= 50 ? bestIndex : -1;
+  }
+  
+  // 搜索并下载歌曲
+  function searchAndDownload(title) {
+    console.log(`尝试查找歌曲: ${title}`);
+    
+    // 首先检查本地是否已有匹配的歌曲
+    if (window.localSongs && window.localSongs.length > 0) {
+      console.log(`检查本地是否已有歌曲: ${title}`);
+      const index = findBestMatchingIndex(title, window.localSongs, 'name');
+      
+      if (index >= 0) {
+        console.log(`本地找到匹配歌曲: ${window.localSongs[index].name}，直接播放无需下载`);
+        playLocalSong(index);
+        return;
+      }
+    } else {
+      // 如果本地列表未加载，尝试先加载本地歌曲列表
+      console.log(`本地列表未加载，先加载本地歌曲列表`);
+      fetch('/api/local_music')
+        .then(response => response.json())
+        .then(songs => {
+          if (songs && songs.length > 0) {
+            // 保存到全局变量
+            window.localSongs = songs;
+            console.log(`加载了${songs.length}首本地歌曲，检查是否匹配`);
+            
+            // 查找匹配的歌曲
+            const index = findBestMatchingIndex(title, songs, 'name');
+            if (index >= 0) {
+              console.log(`本地找到匹配歌曲: ${songs[index].name}，直接播放无需下载`);
+              playLocalSong(index);
+              return;
+            } else {
+              console.log(`本地未找到匹配歌曲，开始搜索下载: ${title}`);
+              startSearch(title);
+            }
+          } else {
+            console.log(`本地无歌曲，开始搜索下载: ${title}`);
+            startSearch(title);
+          }
+        })
+        .catch(error => {
+          console.error('加载本地音乐列表失败:', error);
+          console.log(`加载本地音乐失败，开始搜索下载: ${title}`);
+          startSearch(title);
         });
-      })
-      .catch(error => {
-        console.error('加载推荐信息失败:', error);
-        panel.innerHTML = '<div class="no-recommendation">加载推荐信息失败</div>';
-        panel.classList.add('active');
-      });
+      
+      return; // 异步加载本地列表，先返回
+    }
+    
+    // 如果本地没有匹配歌曲，开始搜索下载
+    console.log(`本地未找到匹配歌曲，开始搜索下载: ${title}`);
+    startSearch(title);
+  }
+  
+  // 开始搜索下载歌曲
+  function startSearch(title) {
+    console.log(`开始搜索歌曲: ${title}`);
+    const searchInput = document.getElementById('search-input');
+    if (searchInput) {
+      searchInput.value = title;
+      handleSearch();
+    }
   }
   
   // 显示增强版推荐信息
@@ -1359,12 +1931,19 @@
       titleHtml += `<p class="download-status">
                     下载状态: 成功 ${status.success}/${status.total} 首
                     ${status.failed > 0 ? `，失败 ${status.failed} 首` : ''}
+                    <button id="refresh-local-status" class="refresh-button">刷新本地匹配</button>
                   </p>`;
     } else if (params.successCount && params.failedCount) {
       // 如果没有状态但有URL参数，使用参数信息
       titleHtml += `<p class="download-status">
                     下载状态: 成功 ${params.successCount} 首
-                    ${parseInt(params.failedCount) > 0 ? `，失败 ${params.failedCount} 首` : ''}  
+                    ${parseInt(params.failedCount) > 0 ? `，失败 ${params.failedCount} 首` : ''}
+                    <button id="refresh-local-status" class="refresh-button">刷新本地匹配</button>
+                  </p>`;
+    } else {
+      // 如果没有下载状态，仍然添加刷新按钮
+      titleHtml += `<p class="download-status">
+                    <button id="refresh-local-status" class="refresh-button">刷新本地匹配</button>
                   </p>`;
     }
     
@@ -1397,26 +1976,69 @@
       songItem.className = 'recommendation-song-item';
       songItem.dataset.title = song.title; // 存储标题用于高亮匹配
       
+      // 添加唯一ID，确保不同推荐项能够区分
+      if (song.uniqueId) {
+        songItem.dataset.uniqueId = song.uniqueId;
+      } else {
+        const uniqueId = `recommendation-${Math.random().toString(36).substring(2, 11)}`;
+        songItem.dataset.uniqueId = uniqueId;
+      }
+      
       // 检查是否是歌单推荐模式下的歌曲
       const isPlaylistSong = params.mode === 'playlist' || (data.download_status && data.download_status.details);
       
       // 检查下载状态
       let downloadStatus = '';
-      if (data.download_status && data.download_status.details) {
+      let downloadSucceeded = false;
+      let localFilename = '';
+      
+      // 首先检查是否是本地匹配，这个优先级最高
+      if (song.isLocalMatch) {
+        downloadStatus = '<div class="song-status local">本地已有</div>';
+        localFilename = song.local_filename;
+        songItem.dataset.localFilename = localFilename;
+        
+        if (song.matchedName) {
+          songItem.dataset.matchedName = song.matchedName;
+          downloadStatus += `<div class="song-matched-info">匹配本地歌曲: ${song.matchedName}</div>`;
+        }
+        
+        // 添加本地已有的样式类
+        songItem.classList.add('local-match');
+      }
+      // 如果不是本地匹配，再检查下载状态
+      else if (data.download_status && data.download_status.details) {
         // 查找当前歌曲的下载状态
         const songStatus = data.download_status.details.find(s => s.title === song.title);
         
         if (songStatus) {
           if (songStatus.status === 'success') {
             downloadStatus = '<div class="song-status success">已下载</div>';
+            downloadSucceeded = true;
+            // 如果是本地推荐，记录本地文件名
+            if (song.local_filename) {
+              localFilename = song.local_filename;
+              songItem.dataset.localFilename = localFilename;
+              
+              // 如果有匹配的名称，也记录下来
+              if (song.matchedName) {
+                songItem.dataset.matchedName = song.matchedName;
+                downloadStatus += `<div class="song-matched-info">匹配本地歌曲: ${song.matchedName}</div>`;
+              }
+            } else if (songStatus.fileInfo && songStatus.fileInfo.id) {
+              // 如果是在线搜索的文件，记录其ID
+              localFilename = songStatus.fileInfo.id;
+              songItem.dataset.localFilename = localFilename;
+            }
           } else {
+            // 只有在确定本地没有匹配的情况下才显示下载失败
             downloadStatus = `<div class="song-status failed">下载失败: ${songStatus.reason || '未知原因'}</div>`;
             songItem.classList.add('download-failed');
           }
         }
       }
       
-      // 构建HTML
+      // 构建HTML - 移除内联样式并使用CSS类
       let songHtml = `
         <div class="song-title">${song.title}</div>
         <div class="song-mood">${song.mood || ''}</div>
@@ -1427,6 +2049,12 @@
       // 如果是歌单推荐模式且有匹配信息，添加匹配信息
       if (isPlaylistSong && song.matched) {
         songHtml += `<div class="song-matched">匹配歌曲: ${song.matched.name} - ${song.matched.singer}</div>`;
+        // 记录本地文件名（如果有）
+        if (song.matched.local_filename) {
+          localFilename = song.matched.local_filename;
+          songItem.dataset.localFilename = localFilename;
+          songItem.dataset.matchedName = song.matched.name;
+        }
       }
       
       songItem.innerHTML = songHtml;
@@ -1434,7 +2062,12 @@
       // 点击推荐项尝试播放对应歌曲
       songItem.addEventListener('click', function() {
         const songTitle = song.title;
-        tryPlaySongByTitle(songTitle);
+        console.log(`点击推荐歌曲: ${songTitle}, 唯一ID: ${this.dataset.uniqueId}, 本地文件: ${this.dataset.localFilename || '无'}, 匹配名称: ${this.dataset.matchedName || '无'}`);
+        
+        // 记录被点击的元素，用于界面更新
+        window.lastClickedRecommendation = this;
+        
+        tryPlaySongByTitle(songTitle, this);
       });
       
       musicList.appendChild(songItem);
@@ -1442,16 +2075,17 @@
     
     panel.appendChild(musicList);
     
-    // 添加样式
+    // 添加额外的样式
     const style = document.createElement('style');
     style.textContent = `
       .recommendation-song-item {
-        padding: 10px;
-        margin-bottom: 10px;
+        padding: 15px;
+        margin-bottom: 15px;
         background-color: #f9f9f9;
-        border-radius: 4px;
+        border-radius: 8px;
         cursor: pointer;
         transition: all 0.2s ease;
+        min-height: 80px;
       }
       
       .recommendation-song-item:hover {
@@ -1469,29 +2103,39 @@
         border-left: 3px solid #f44336;
       }
       
+      .recommendation-song-item.local-match {
+        background-color: #f0f7ee;
+        border-left: 3px solid #66bb6a;
+      }
+      
       .song-title {
         font-weight: bold;
-        margin-bottom: 5px;
+        margin-bottom: 10px;
+        font-size: 16px;
+        line-height: 1.4;
+        word-wrap: break-word;
       }
       
       .song-mood {
-        color: #666;
-        font-style: italic;
-        margin-bottom: 5px;
+        color: #2196F3;
+        font-size: 0.9em;
+        margin-bottom: 8px;
+        word-wrap: break-word;
       }
       
       .song-reason {
         font-size: 0.9em;
         color: #555;
-        margin-bottom: 5px;
+        margin-bottom: 10px;
+        line-height: 1.5;
       }
       
       .song-status {
-        font-size: 0.8em;
-        padding: 2px 5px;
-        border-radius: 3px;
+        font-size: 0.9em;
+        padding: 3px 8px;
+        border-radius: 4px;
         display: inline-block;
-        margin-top: 5px;
+        margin-top: 8px;
       }
       
       .song-status.success {
@@ -1504,19 +2148,26 @@
         color: #c62828;
       }
       
-      .song-matched {
-        font-size: 0.85em;
+      .song-status.local {
+        background-color: #e8f5e9;
+        color: #2e7d32;
+        border: 1px solid #a5d6a7;
+      }
+      
+      .song-matched, .song-matched-info {
+        font-size: 0.9em;
         color: #555;
-        margin-top: 5px;
-        padding-top: 5px;
+        margin-top: 8px;
+        padding-top: 8px;
         border-top: 1px dashed #ddd;
+        word-wrap: break-word;
       }
       
       .download-status {
         font-size: 0.9em;
         color: #555;
-        margin-top: 5px;
-        padding: 5px;
+        margin-top: 10px;
+        padding: 8px;
         background-color: #f5f5f5;
         border-radius: 4px;
       }
@@ -1529,34 +2180,6 @@
     highlightCurrentPlaying();
   }
   
-  // 尝试通过标题播放歌曲
-  function tryPlaySongByTitle(title) {
-    // 在当前歌曲列表中查找
-    if (currentSongs && currentSongs.length > 0) {
-      const index = currentSongs.findIndex(song => song.name.includes(title) || title.includes(song.name));
-      if (index >= 0) {
-        playSong(index);
-        return;
-      }
-    }
-    
-    // 在本地歌曲中查找
-    if (window.localSongs && window.localSongs.length > 0) {
-      const index = window.localSongs.findIndex(song => song.name.includes(title) || title.includes(song.name));
-      if (index >= 0) {
-        playLocalSong(index);
-        return;
-      }
-    }
-    
-    // 如果未找到，尝试搜索此歌曲
-    const searchInput = document.getElementById('search-input');
-    if (searchInput) {
-      searchInput.value = title;
-      handleSearch();
-    }
-  }
-  
   // 高亮当前播放的推荐歌曲
   function highlightCurrentPlaying() {
     if (!audioPlayer) return;
@@ -1564,28 +2187,138 @@
     const songItems = document.querySelectorAll('.recommendation-song-item');
     songItems.forEach(item => {
       item.classList.remove('current-playing');
-      
-      // 获取当前播放的歌曲信息
-      let currentSong = null;
-      if (currentPlayingSource === 'search' && currentSongIndex >= 0 && currentSongs.length > currentSongIndex) {
-        currentSong = currentSongs[currentSongIndex];
-      } else if (currentPlayingSource === 'local' && window.localSongs && localSongIndex >= 0 && window.localSongs.length > localSongIndex) {
-        currentSong = window.localSongs[localSongIndex];
+    });
+    
+    // 如果没有正在播放的歌曲，直接返回
+    if (!isPlaying) return;
+    
+    // 获取当前播放的歌曲信息
+    let currentSong = null;
+    if (currentPlayingSource === 'search' && currentSongIndex >= 0 && currentSongs.length > currentSongIndex) {
+      currentSong = currentSongs[currentSongIndex];
+    } else if (currentPlayingSource === 'local' && window.localSongs && localSongIndex >= 0 && window.localSongs.length > localSongIndex) {
+      currentSong = window.localSongs[localSongIndex];
+    }
+    
+    if (!currentSong) return;
+    
+    console.log('当前播放歌曲:', currentSong.name, currentSong.id);
+    
+    // 通过多种方式尝试找到匹配的推荐项
+    let matchedItem = null;
+    
+    // 1. 如果有上次点击的推荐项记录，优先使用它检查匹配
+    if (window.lastClickedRecommendation) {
+      const lastClickedFilename = window.lastClickedRecommendation.dataset.localFilename;
+      if (currentPlayingSource === 'local' && lastClickedFilename && 
+          (currentSong.id === lastClickedFilename || 
+           currentSong.url && currentSong.url.includes(lastClickedFilename))) {
+        matchedItem = window.lastClickedRecommendation;
+        console.log('通过上次点击记录找到匹配项');
       }
-      
-      if (currentSong) {
-        const songTitle = item.dataset.title;
-        const currentTitle = currentSong.name;
-        
-        // 如果标题匹配或包含关系，添加高亮
-        if ((songTitle && currentTitle) && 
-            (songTitle.includes(currentTitle) || currentTitle.includes(songTitle))) {
-          item.classList.add('current-playing');
-          // 让高亮项滚动到可见区域
-          item.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    
+    // 2. 如果上面的方法没找到，尝试通过ID和文件名匹配
+    if (!matchedItem && currentPlayingSource === 'local') {
+      // 查找有对应本地文件名的推荐项
+      for (const item of songItems) {
+        const itemFilename = item.dataset.localFilename;
+        if (itemFilename && (
+            currentSong.id === itemFilename || 
+            (currentSong.url && currentSong.url.includes(itemFilename)))) {
+          matchedItem = item;
+          console.log('通过文件名找到匹配项:', itemFilename);
+          break;
         }
       }
-    });
+    }
+    
+    // 3. 如果仍然没找到，尝试通过歌曲名模糊匹配
+    if (!matchedItem) {
+      // 使用更宽松的名称匹配
+      const currentTitle = currentSong.name.toLowerCase();
+      
+      // 找出最匹配的项
+      let bestMatchItem = null;
+      let highestScore = 0;
+      
+      for (const item of songItems) {
+        const itemTitle = item.dataset.title;
+        if (!itemTitle) continue;
+        
+        // 计算匹配分数
+        const score = calculateMatchScore(currentTitle, itemTitle.toLowerCase());
+        
+        if (score > highestScore && score >= 50) {
+          highestScore = score;
+          bestMatchItem = item;
+        }
+      }
+      
+      if (bestMatchItem) {
+        matchedItem = bestMatchItem;
+        console.log('通过歌曲名模糊匹配找到匹配项，匹配分数:', highestScore);
+      }
+    }
+    
+    // 如果找到匹配项，高亮显示
+    if (matchedItem) {
+      matchedItem.classList.add('current-playing');
+      
+      // 滚动到视图内
+      matchedItem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      console.log('高亮显示当前播放的推荐歌曲:', matchedItem.dataset.title);
+    } else {
+      console.log('未找到匹配的推荐项');
+    }
+  }
+  
+  // 计算字符串匹配分数
+  function calculateMatchScore(title1, title2) {
+    // 如果完全相同，返回100分
+    if (title1 === title2) return 100;
+    
+    // 去除特殊字符
+    const clean1 = title1.replace(/[^\w\s\u4e00-\u9fa5]/g, '');
+    const clean2 = title2.replace(/[^\w\s\u4e00-\u9fa5]/g, '');
+    
+    // 如果清理后相同，返回95分
+    if (clean1 === clean2) return 95;
+    
+    // 包含关系得分
+    if (clean1.includes(clean2)) {
+      return 80 + (clean2.length / clean1.length) * 15;
+    }
+    
+    if (clean2.includes(clean1)) {
+      return 80 + (clean1.length / clean2.length) * 15;
+    }
+    
+    // 分词对比
+    const words1 = clean1.split(/\s+/);
+    const words2 = clean2.split(/\s+/);
+    
+    let matchCount = 0;
+    for (const word of words1) {
+      if (word.length > 1 && words2.some(w => w.includes(word) || word.includes(w))) {
+        matchCount++;
+      }
+    }
+    
+    if (matchCount > 0) {
+      return (matchCount / Math.max(words1.length, 1)) * 70;
+    }
+    
+    // 检查首字母缩写匹配
+    // 例如"You and I"的首字母缩写是"yai"
+    const acronym1 = words1.map(w => w[0] || '').join('');
+    const acronym2 = words2.map(w => w[0] || '').join('');
+    
+    if (acronym1 && acronym2 && (acronym1.includes(acronym2) || acronym2.includes(acronym1))) {
+      return 40;
+    }
+    
+    return 0;
   }
   
   // 修改playSong和playLocalSong函数，添加对highlightCurrentPlaying的调用
@@ -1607,6 +2340,211 @@
   function displayRecommendationInfo(data) {
     // 直接调用增强版函数，不传递参数
     displayEnhancedRecommendationInfo(data, {});
+  }
+
+  // 加载推荐信息
+  function loadRecommendationInfo() {
+    console.log('加载推荐信息');
+    const panel = document.getElementById('recommendation-panel');
+    if (!panel) {
+      console.error('找不到推荐面板元素');
+      return;
+    }
+    
+    panel.innerHTML = '<div class="loading">加载推荐信息中...</div>';
+    panel.classList.add('active');
+    
+    // 检查URL参数，判断是否有下载信息
+    const urlParams = new URLSearchParams(window.location.search);
+    const mode = urlParams.get('mode');
+    const successCount = urlParams.get('success');
+    const failedCount = urlParams.get('failed');
+    const errorMessage = urlParams.get('error'); // 添加对error参数的获取
+    
+    // 确保本地音乐列表已加载
+    if (!window.localSongs || window.localSongs.length === 0) {
+      // 预先加载本地音乐列表
+      fetch('/api/local_music')
+        .then(response => response.json())
+        .then(songs => {
+          if (songs && songs.length > 0) {
+            window.localSongs = songs;
+            console.log(`预加载了 ${songs.length} 首本地音乐，继续加载推荐信息`);
+          } else {
+            console.log('本地无音乐文件，继续加载推荐信息');
+          }
+          // 无论如何继续加载推荐
+          continueLoadRecommendation();
+        })
+        .catch(error => {
+          console.error('预加载本地音乐列表失败:', error);
+          // 发生错误也继续加载推荐
+          continueLoadRecommendation();
+        });
+    } else {
+      // 本地音乐已加载，直接继续
+      continueLoadRecommendation();
+    }
+    
+    // 继续加载推荐信息的函数
+    function continueLoadRecommendation() {
+      // 使用增强版API获取推荐信息，包含下载状态
+      fetch('/api/recommendation_enhanced')
+        .then(response => {
+          if (!response.ok) {
+            throw new Error('获取推荐信息失败');
+          }
+          return response.json();
+        })
+        .then(data => {
+          // 预处理数据，确保本地音乐能够被正确识别
+          if (mode === 'local') {
+            processLocalRecommendationData(data);
+          } else {
+            // 即使不是本地模式，也检查本地是否有匹配歌曲
+            checkLocalMatchesForRecommendations(data);
+          }
+          
+          displayEnhancedRecommendationInfo(data, {
+            mode: mode,
+            successCount: successCount,
+            failedCount: failedCount,
+            errorMessage: errorMessage // 传递错误消息参数
+          });
+        })
+        .catch(error => {
+          console.error('加载推荐信息失败:', error);
+          panel.innerHTML = '<div class="no-recommendation">加载推荐信息失败</div>';
+          panel.classList.add('active');
+        });
+    }
+  }
+  
+  // 检查推荐歌曲是否有本地匹配
+  function checkLocalMatchesForRecommendations(data) {
+    if (!data || !data.music || !data.music.length || !window.localSongs || !window.localSongs.length) {
+      return;
+    }
+    
+    console.log('检查推荐歌曲是否已在本地存在');
+    
+    // 遍历推荐歌曲，检查本地是否已有
+    data.music.forEach((song, index) => {
+      // 已有本地文件名的，确认标记为本地匹配
+      if (song.local_filename) {
+        // 验证文件名是否存在于本地音乐中
+        const exists = window.localSongs.some(localSong => 
+          localSong.id === song.local_filename || 
+          (localSong.url && localSong.url.includes(song.local_filename))
+        );
+        
+        if (exists) {
+          // 确保标记为本地匹配
+          song.isLocalMatch = true;
+          console.log(`确认歌曲 ${song.title} 在本地存在，文件名: ${song.local_filename}`);
+          return;
+        }
+      }
+      
+      // 使用相同的匹配算法查找本地匹配
+      const bestMatch = findBestMatchingSong(song.title, window.localSongs);
+      
+      if (bestMatch) {
+        song.local_filename = bestMatch.id;
+        song.matchedName = bestMatch.name;
+        song.isLocalMatch = true; // 标记为本地匹配，无需下载
+        console.log(`推荐歌曲 ${song.title} 在本地找到匹配: ${bestMatch.name}`);
+      }
+    });
+  }
+
+  // 添加刷新按钮事件处理
+  document.addEventListener('DOMContentLoaded', function() {
+    const refreshButton = document.getElementById('refresh-local-status');
+    if (refreshButton) {
+      refreshButton.addEventListener('click', function() {
+        refreshLocalMatchStatus();
+      });
+    }
+  });
+
+  // 刷新本地匹配状态函数
+  function refreshLocalMatchStatus() {
+    console.log("正在刷新本地匹配状态...");
+    
+    // 检查本地歌曲列表是否已加载
+    if (!window.localSongs || window.localSongs.length === 0) {
+      // 如果本地歌曲列表未加载，先加载本地歌曲列表
+      fetch('/local_music')
+        .then(response => response.json())
+        .then(data => {
+          window.localSongs = data.local_songs;
+          console.log("已加载本地歌曲列表，共", window.localSongs.length, "首歌曲");
+          recheckAllRecommendations();
+        })
+        .catch(error => {
+          console.error("加载本地歌曲列表失败:", error);
+          alert("无法加载本地歌曲列表，请重试");
+        });
+    } else {
+      // 本地歌曲列表已加载，直接重新检查
+      recheckAllRecommendations();
+    }
+  }
+
+  // 重新检查所有推荐歌曲的函数
+  function recheckAllRecommendations() {
+    console.log("开始重新检查所有推荐歌曲...");
+    
+    // 获取所有推荐歌曲的容器
+    const songContainers = document.querySelectorAll('.song-matched');
+    let updatedCount = 0;
+    
+    songContainers.forEach(container => {
+      const songTitle = container.dataset.songTitle;
+      const downloadStatus = container.querySelector('.download-status');
+      const artistName = container.dataset.artistName || '';
+      const localFilename = container.dataset.localFilename || '';
+      
+      // 检查此歌曲是否在本地歌曲列表中
+      let isLocalMatch = false;
+      
+      // 检查本地文件名是否直接匹配
+      if (localFilename) {
+        isLocalMatch = window.localSongs.some(localSong => 
+          (localSong.id && localSong.id === localFilename) || 
+          (localSong.url && localSong.url.includes(localFilename))
+        );
+      }
+      
+      // 如果没有直接匹配到文件名，尝试通过歌曲名和艺术家匹配
+      if (!isLocalMatch && songTitle) {
+        const bestMatch = findBestMatchingSong(songTitle, artistName);
+        if (bestMatch) {
+          isLocalMatch = true;
+          // 更新本地文件名
+          container.dataset.localFilename = bestMatch.id || bestMatch.url;
+        }
+      }
+      
+      // 更新界面显示
+      if (isLocalMatch) {
+        // 如果是本地匹配，更新显示状态
+        if (downloadStatus) {
+          downloadStatus.textContent = "本地已有";
+          downloadStatus.className = "download-status song-status local";
+          updatedCount++;
+        }
+        
+        // 添加本地匹配样式
+        if (!container.classList.contains('local-match')) {
+          container.classList.add('local-match');
+        }
+      }
+    });
+    
+    console.log(`刷新完成，更新了 ${updatedCount} 首歌曲的状态`);
+    alert(`刷新完成，发现 ${updatedCount} 首歌曲已在本地`);
   }
 </script>
 {% endblock %} 
